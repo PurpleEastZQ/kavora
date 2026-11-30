@@ -83,6 +83,7 @@ namespace dxvk {
     m_instanceBucketIndex.clear();
     resetUniqueDynamicBlasGroups();
     m_lastProcessedGeneration = UINT64_MAX;
+    ++m_tlasRevision;
     m_ommBindPending = false;
   }
 
@@ -467,6 +468,7 @@ namespace dxvk {
     // Compaction changes device addresses, not geometry or surface ordering.
     const auto relocations = m_compactor->poll(ctx);
     if (!relocations.empty()) {
+      ++m_tlasRevision;
       std::unordered_map<uint64_t, uint64_t> addresses;
       addresses.reserve(relocations.size());
       for (const auto& relocation : relocations) {
@@ -1410,6 +1412,8 @@ namespace dxvk {
   void AccelManager::prepareSceneData(Rc<DxvkContext> ctx, DxvkBarrierSet& execBarriers, InstanceManager& instanceManager) {
     ScopedCpuProfileZone();
 
+    const bool hadBillboards = m_mergedInstances[Tlas::Unordered].size() > m_mergedInstancesBaselineCount[Tlas::Unordered];
+
     // Truncate merged instances back to the baseline (removing any billboard
     // instances that were appended in a previous frame's prepareSceneData call).
     // This is necessary so that billboard entries are not accumulated
@@ -1495,6 +1499,11 @@ namespace dxvk {
       }
 
       numActiveBillboards = index;
+    }
+
+    // Billboard instances are regenerated independently of the scene generation.
+    if (hadBillboards || numActiveBillboards != 0) {
+      ++m_tlasRevision;
     }
 
     // Allocate the instance buffer and copy its contents from host to device memory
@@ -1894,6 +1903,7 @@ namespace dxvk {
   }
 
   void AccelManager::translateSceneOrigin(const Vector3& offset) {
+    ++m_tlasRevision;
     const auto translate = [&offset](VkAccelerationStructureInstanceKHR& instance) {
       instance.transform.matrix[0][3] += offset.x;
       instance.transform.matrix[1][3] += offset.y;
@@ -1939,22 +1949,35 @@ namespace dxvk {
       ctx->getCommandList()->trackResource<DxvkAccess::Read>(blas->accelStructure);
     }
 
-    size_t totalScratchSize = 0;
-    internalBuildTlas<Tlas::Opaque>(ctx, totalScratchSize);
-    internalBuildTlas<Tlas::Unordered>(ctx, totalScratchSize);
-    // Only build TLAS for SSS when necessary
-    const bool isBuildSssTlas = RtxOptions::SubsurfaceScattering::enableDiffusionProfile() &&
+    auto& resources = m_device->getCommon()->getResources();
+    Tlas& opaque = resources.getTLAS(Tlas::Opaque);
+    const bool buildSss = RtxOptions::SubsurfaceScattering::enableDiffusionProfile() &&
       (m_mergedInstances[Tlas::SSS].size() + m_pointInstancerSlotsPerType[Tlas::SSS] > 0 ||
-       m_device->getCommon()->getResources().getTLAS(Tlas::SSS).accelStructure != nullptr);
-    if (isBuildSssTlas) {
-      internalBuildTlas<Tlas::SSS>(ctx, totalScratchSize);
-    }
+       resources.getTLAS(Tlas::SSS).accelStructure != nullptr);
+    const auto flags = VK_BUILD_ACCELERATION_STRUCTURE_PREFER_FAST_TRACE_BIT_KHR | additionalAccelerationStructureFlags();
+    const auto isReusable = [this, flags](const Tlas& tlas) {
+      return tlas.accelStructure != nullptr && tlas.flags == flags && tlas.buildRevision == m_tlasRevision;
+    };
+    // GPU point instancers update their instance lists independently of the CPU scene generation.
+    const bool reuse = m_sceneUnchangedThisFrame && !m_ommBindPending && m_pointInstancerBatches.empty()
+      && isReusable(opaque) && isReusable(resources.getTLAS(Tlas::Unordered))
+      && (!buildSss || isReusable(resources.getTLAS(Tlas::SSS)));
+    opaque.previousMatchesCurrent = reuse;
+    if (!reuse) {
+      ++m_tlasRevision;
+      size_t totalScratchSize = 0;
+      internalBuildTlas<Tlas::Opaque>(ctx, totalScratchSize);
+      internalBuildTlas<Tlas::Unordered>(ctx, totalScratchSize);
+      if (buildSss) {
+        internalBuildTlas<Tlas::SSS>(ctx, totalScratchSize);
+      }
 
-    ctx->emitMemoryBarrier(0,
-      VK_PIPELINE_STAGE_ACCELERATION_STRUCTURE_BUILD_BIT_KHR,
-      VK_ACCESS_ACCELERATION_STRUCTURE_WRITE_BIT_KHR,
-      VK_PIPELINE_STAGE_ACCELERATION_STRUCTURE_BUILD_BIT_KHR,
-      kScratchAccess);
+      ctx->emitMemoryBarrier(0,
+        VK_PIPELINE_STAGE_ACCELERATION_STRUCTURE_BUILD_BIT_KHR,
+        VK_ACCESS_ACCELERATION_STRUCTURE_WRITE_BIT_KHR,
+        VK_PIPELINE_STAGE_ACCELERATION_STRUCTURE_BUILD_BIT_KHR,
+        kScratchAccess);
+    }
 
     // Release the scratch memory so it can be reused by rest of the frame.
     m_scratchBuffer = nullptr;
@@ -2006,6 +2029,8 @@ namespace dxvk {
 
     // Create TLAS
     Tlas& tlas = m_device->getCommon()->getResources().getTLAS(type);
+    tlas.flags = flags;
+    tlas.buildRevision = m_tlasRevision;
 
     if (type == Tlas::Opaque) {
       std::swap(tlas.accelStructure, tlas.previousAccelStructure);

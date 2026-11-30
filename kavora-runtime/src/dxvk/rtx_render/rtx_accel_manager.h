@@ -249,6 +249,7 @@ private:
   // --- Incremental BLAS build caching ---
   // Scene generation from InstanceManager when the BLAS was last built.
   uint64_t m_lastProcessedGeneration = UINT64_MAX;
+  uint64_t m_tlasRevision = 0;
   bool m_sceneUnchangedThisFrame = false;
   // Set when newly built OMMs need to be bound to BLASes.  Forces all buckets
   // dirty on the next incremental rebuild so tryBindOpacityMicromap runs.
