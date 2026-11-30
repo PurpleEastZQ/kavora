@@ -67,9 +67,10 @@ namespace dxvk {
     std::vector<VkDeviceSize> offsets;
     VkDeviceSize bytes = 0;
     for (auto level : info.levels) {
-      bytes = align(bytes, VkDeviceSize(4));
+      const auto alignment = remixapiTexture::isBlockCompressed(info.format) ? remixapiTexture::blockBytes(info.format) : 4;
+      bytes = align(bytes, VkDeviceSize(alignment));
       offsets.push_back(bytes);
-      bytes += VkDeviceSize(level.width) * level.height * remixapiTexture::pixelSize(info.format);
+      bytes += remixapiTexture::mipBytes(info.format, level.width, level.height);
     }
     DxvkBufferCreateInfo bufferInfo {};
     bufferInfo.size = bytes;
@@ -97,7 +98,7 @@ namespace dxvk {
     file.write(reinterpret_cast<const char*>(header), sizeof(header));
     for (uint32_t mip = 0; mip < info.levels.size(); mip++) {
       const auto level = info.levels[mip];
-      file.write(static_cast<const char*>(readback->mapPtr(offsets[mip])), size_t(level.width) * level.height * remixapiTexture::pixelSize(info.format));
+      file.write(static_cast<const char*>(readback->mapPtr(offsets[mip])), remixapiTexture::mipBytes(info.format, level.width, level.height));
     }
     file.close();
     std::filesystem::rename(temporary, path);

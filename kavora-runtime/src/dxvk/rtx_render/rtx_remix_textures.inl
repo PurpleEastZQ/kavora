@@ -23,7 +23,8 @@
       return {};
     }
     if (texture->view.ptr()) {
-      return dxvk::TextureRef(texture->view, texture->key);
+      return dxvk::TextureRef(texture->view, texture->key,
+        texture->info.purpose == REMIXAPI_TEXTURE_PURPOSE_ROUGHNESS_METALLIC);
     }
     if (texture->asset.ptr()) {
       auto uploaded = ctx.getCommonObjects()->getTextureManager().preloadTextureAsset(texture->asset, dxvk::ColorSpace::AUTO, false);
@@ -35,7 +36,8 @@
   VkFormat apiTextureFormat(uint32_t format) {
     constexpr VkFormat formats[] = {
       VK_FORMAT_R8G8B8A8_UNORM, VK_FORMAT_R8G8B8A8_SRGB, VK_FORMAT_R8G8B8A8_UNORM, VK_FORMAT_R8G8B8A8_SRGB,
-      VK_FORMAT_R8_UNORM, VK_FORMAT_R8G8_UNORM, VK_FORMAT_R16G16B16A16_SFLOAT, VK_FORMAT_R32G32B32A32_SFLOAT, VK_FORMAT_R32_SFLOAT
+      VK_FORMAT_R8_UNORM, VK_FORMAT_R8G8_UNORM, VK_FORMAT_R16G16B16A16_SFLOAT, VK_FORMAT_R32G32B32A32_SFLOAT, VK_FORMAT_R32_SFLOAT,
+      VK_FORMAT_BC3_UNORM_BLOCK, VK_FORMAT_BC4_UNORM_BLOCK, VK_FORMAT_BC5_UNORM_BLOCK
     };
     return format < std::size(formats) ? formats[format] : VK_FORMAT_UNDEFINED;
   }
@@ -51,8 +53,8 @@
       VkOffset3D offset { int32_t(upload.rect.left), int32_t(upload.rect.top), 0 };
       VkExtent3D extent { upload.rect.right - upload.rect.left, upload.rect.bottom - upload.rect.top, 1 };
       ctx.updateImage(texture.view->image(), subresource, offset, extent, upload.pixels.data(), upload.rowPitch,
-        VkDeviceSize(upload.rowPitch) * extent.height);
-      if (!upload.mip) {
+        upload.pixels.size());
+      if (!texture.info.authored && !upload.mip) {
         dirty.push_back(upload.rect);
       }
     }
@@ -63,7 +65,8 @@
   remixapi_ErrorCode REMIXAPI_CALL remixapi_CreateTextureFromMemory(const remixapi_TextureFromMemoryInfo* info,
       remixapi_TextureHandle* out_handle) {
     if (!info || !out_handle || info->sType != REMIXAPI_STRUCT_TYPE_TEXTURE_FROM_MEMORY_INFO ||
-        !info->pixelData || !info->width || !info->height || !dxvk::remixapiTexture::pixelSize(info->format) || info->purpose > 5) {
+        !info->pixelData || !info->width || !info->height || !dxvk::remixapiTexture::blockBytes(info->format) ||
+        dxvk::remixapiTexture::rowBytes(info->format, info->width) > UINT32_MAX) {
       return REMIXAPI_ERROR_CODE_INVALID_ARGUMENTS;
     }
     const remixapi_TextureMipChainEXT* mipChain = nullptr;
@@ -86,6 +89,9 @@
         return REMIXAPI_ERROR_CODE_INVALID_ARGUMENTS;
       }
     }
+    if (dxvk::remixapiTexture::isBlockCompressed(info->format) && (!mipChain || !immutable)) {
+      return REMIXAPI_ERROR_CODE_INVALID_ARGUMENTS;
+    }
     if (mipChain) {
       if (!mipChain->mipLevels || mipChain->mipLevels > 32 || info->purpose == 2 || info->purpose == 3) {
         return REMIXAPI_ERROR_CODE_INVALID_ARGUMENTS;
@@ -94,11 +100,11 @@
       uint32_t width = info->width;
       uint32_t height = info->height;
       for (uint32_t mip = 0; mip < mipChain->mipLevels; mip++) {
-        uint64_t size = uint64_t(width) * height;
-        if (size > (UINT64_MAX - expected) / dxvk::remixapiTexture::pixelSize(info->format)) {
+        uint64_t size = dxvk::remixapiTexture::mipBytes(info->format, width, height);
+        if (size > UINT64_MAX - expected) {
           return REMIXAPI_ERROR_CODE_INVALID_ARGUMENTS;
         }
-        expected += size * dxvk::remixapiTexture::pixelSize(info->format);
+        expected += size;
         if (width == 1 && height == 1 && mip + 1 < mipChain->mipLevels) {
           return REMIXAPI_ERROR_CODE_INVALID_ARGUMENTS;
         }
@@ -174,13 +180,19 @@
       });
       auto handle = reinterpret_cast<remixapi_TextureHandle>(++s_nextApiTexture);
       static const bool memorySnapshots = dxvk::env::getEnvVar("RTX_MEMORY_SNAPSHOTS") == "1";
-      if (memorySnapshots && texture->updatable) {
+      if (memorySnapshots) {
         uint64_t bytes = 0;
+        uint64_t initialUploadBytes = 0;
         for (const auto level : texture->info.levels) {
-          bytes += uint64_t(level.width) * level.height * dxvk::remixapiTexture::pixelSize(texture->info.format);
+          bytes += dxvk::remixapiTexture::mipBytes(texture->info.format, level.width, level.height);
+          if (texture->info.authored || initialUploadBytes == 0) {
+            initialUploadBytes += dxvk::remixapiTexture::mipBytes(texture->info.format, level.width, level.height);
+          }
         }
-        dxvk::Logger::info(dxvk::str::format("API mutable texture: id=", s_nextApiTexture, " width=", info->width,
-          " height=", info->height, " mipPayloadBytes=", bytes, " persistentCpuPixelBytes=0"));
+        dxvk::Logger::info(dxvk::str::format(texture->updatable ? "API mutable texture: id=" : "API immutable texture: id=",
+          s_nextApiTexture, " width=", info->width, " height=", info->height, " format=", texture->info.format,
+          " purpose=", texture->info.purpose, " mipPayloadBytes=", bytes, " initialUploadBytes=", initialUploadBytes,
+          " persistentCpuPixelBytes=0"));
       }
       s_apiTextures.emplace(handle, std::move(texture));
       *out_handle = handle;

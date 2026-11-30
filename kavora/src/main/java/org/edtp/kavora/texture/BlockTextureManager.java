@@ -97,8 +97,7 @@ public class BlockTextureManager {
     private KavoraTexture atlasEmissive;
     private KavoraTexture atlasNormalTex;
     private KavoraTexture atlasHeightTex;
-    private KavoraTexture atlasRoughnessTex;
-    private KavoraTexture atlasMetallicTex;
+    private KavoraTexture atlasRoughnessMetallicTex;
     private KavoraTexture atlasSssTex;
     private KavoraTexture atlasSssAlbedoTex;
     private int atlasW, atlasH;
@@ -486,14 +485,12 @@ public class BlockTextureManager {
 
         byte[] normalAtlas    = new byte[pixels * 4];
         byte[] heightAtlas    = new byte[pixels];
-        byte[] roughnessAtlas = new byte[pixels];
-        byte[] metallicAtlas  = new byte[pixels];
+        byte[] roughnessMetallicAtlas = LabPBRConverter.createRoughnessMetallic(pixels);
         byte[] emissiveAtlas  = new byte[pixels * 4];
         byte[] sssThicknessAtlas = new byte[pixels];
         byte[] sssAlbedoAtlas = LabPBRConverter.createSingleScatteringAlbedoFallback(albedoRGBA);
 
         Arrays.fill(heightAtlas, (byte) 255);
-        Arrays.fill(roughnessAtlas, (byte) 180);
         Arrays.fill(sssThicknessAtlas, (byte) THIN_SSS_DEFAULT_THICKNESS);
         for (int i = 0; i < pixels; i++) {
             int idx4 = i * 4;
@@ -521,8 +518,7 @@ public class BlockTextureManager {
                     hasAnyHeight = true;
                 }
                 if (sI != null) {
-                    LabPBRConverter.blitRoughness(roughnessAtlas, atlasW, sI, se.pixX, se.pixY, se.pixW, se.pixH);
-                    LabPBRConverter.blitMetallic(metallicAtlas, atlasW, sI, se.pixX, se.pixY, se.pixW, se.pixH);
+                    LabPBRConverter.blitRoughnessMetallic(roughnessMetallicAtlas, atlasW, sI, se.pixX, se.pixY, se.pixW, se.pixH);
                     if (LabPBRConverter.hasSSSData(sI)) {
                         LabPBRConverter.blitSssThickness(sssThicknessAtlas, atlasW, sI, se.pixX, se.pixY, se.pixW, se.pixH);
                         se.hasSSS = true;
@@ -538,7 +534,7 @@ public class BlockTextureManager {
                             hasAnyNormal = true;
                         }
                         if (sI == null) {
-                            AutoPbr.writeMaterial(albedoRGBA, roughnessAtlas, metallicAtlas, atlasW,
+                            AutoPbr.writeMaterial(albedoRGBA, roughnessMetallicAtlas, atlasW,
                                     se.pixX, se.pixY, se.pixW, se.pixH, surface);
                         }
                     }
@@ -578,8 +574,7 @@ public class BlockTextureManager {
         SpriteAtlasContent.extrudePadding(atlas, albedoRGBA, 4);
         SpriteAtlasContent.extrudePadding(atlas, normalAtlas, 4);
         SpriteAtlasContent.extrudePadding(atlas, heightAtlas, 1);
-        SpriteAtlasContent.extrudePadding(atlas, roughnessAtlas, 1);
-        SpriteAtlasContent.extrudePadding(atlas, metallicAtlas, 1);
+        SpriteAtlasContent.extrudePadding(atlas, roughnessMetallicAtlas, 2);
         SpriteAtlasContent.extrudePadding(atlas, emissiveAtlas, 4);
         if (hasAnyEmissive) lavaEmission.install(atlas, emissiveAtlas, atlasW);
         SpriteAtlasContent.extrudePadding(atlas, sssThicknessAtlas, 1);
@@ -589,8 +584,8 @@ public class BlockTextureManager {
             try {
                 var audit = new java.util.TreeMap<String, java.util.List<String>>();
                 var digest = java.security.MessageDigest.getInstance("SHA-256");
-                byte[][] channels = { albedoRGBA, normalAtlas, heightAtlas, roughnessAtlas,
-                        metallicAtlas, emissiveAtlas, sssThicknessAtlas, sssAlbedoAtlas };
+                byte[][] channels = { albedoRGBA, normalAtlas, heightAtlas, roughnessMetallicAtlas,
+                        roughnessMetallicAtlas, emissiveAtlas, sssThicknessAtlas, sssAlbedoAtlas };
                 int[] strides = { 4, 4, 1, 1, 1, 4, 1, 4 };
                 var layoutAudit = new java.util.TreeMap<String, java.util.List<Number>>();
                 java.nio.file.Files.createDirectories(java.nio.file.Path.of(auditDirectory));
@@ -600,8 +595,14 @@ public class BlockTextureManager {
                     var hashes = new java.util.ArrayList<String>();
                     for (int channel = 0; channel < channels.length; channel++) {
                         for (int y = 0; y < entry.pixH; y++) {
-                            digest.update(channels[channel], ((entry.pixY + y) * atlasW + entry.pixX) * strides[channel],
-                                    entry.pixW * strides[channel]);
+                            int first = (entry.pixY + y) * atlasW + entry.pixX;
+                            if (channels[channel] == roughnessMetallicAtlas) {
+                                for (int x = 0; x < entry.pixW; x++) {
+                                    digest.update(roughnessMetallicAtlas[2 * (first + x) + channel - 3]);
+                                }
+                            } else {
+                                digest.update(channels[channel], first * strides[channel], entry.pixW * strides[channel]);
+                            }
                         }
                         hashes.add(java.util.HexFormat.of().formatHex(digest.digest()));
                     }
@@ -624,28 +625,46 @@ public class BlockTextureManager {
                 throw new IllegalStateException(e);
             }
         }
+        int sssCount = 0;
+        StringBuilder sssSprites = new StringBuilder();
+        for (SpriteEntry se : sprites) {
+            if (se.hasSSS) {
+                sssCount++;
+                if (sssSprites.length() >= 1000) continue;
+                int maxBlue = 0;
+                for (int y = 0; y < se.pixH; y++)
+                    for (int x = 0; x < se.pixW; x++) {
+                        int idx = (se.pixY + y) * atlasW + se.pixX + x;
+                        maxBlue = Math.max(maxBlue, sssThicknessAtlas[idx] & 0xFF);
+                    }
+                sssSprites.append("\n  ").append(se.id).append(" (maxSSS=").append(maxBlue).append(')');
+            }
+        }
+
         atlasAlbedo = upload(api, "atlas_albedo", albedoRGBA, atlasW, atlasH,
                 TextureFormat.RGBA8_UNORM, TexturePurpose.COLOR);
 
-        KavoraTexture normalTex    = hasAnyNormal ? upload(api, "atlas_normal", normalAtlas, atlasW, atlasH,
-                TextureFormat.RGBA8_UNORM, TexturePurpose.NORMAL_DX, true) : null;
+        KavoraTexture normalTex = hasAnyNormal ? uploadCompressed("atlas_normal", normalAtlas, atlasW, atlasH,
+                AtlasBlockCompression.Encoding.NORMAL) : null;
         KavoraTexture heightTex    = hasAnyHeight ? upload(api, "atlas_height", heightAtlas, atlasW, atlasH,
                 TextureFormat.R8_UNORM, TexturePurpose.HEIGHTMAP, true) : null;
-        KavoraTexture roughnessTex = upload(api, "atlas_roughness", roughnessAtlas, atlasW, atlasH,
-                TextureFormat.R8_UNORM, TexturePurpose.DATA, !animatedRoughness);
-        KavoraTexture metallicTex  = upload(api, "atlas_metallic", metallicAtlas, atlasW, atlasH,
-                TextureFormat.R8_UNORM, TexturePurpose.DATA, !animatedMetallic);
+        KavoraTexture roughnessMetallicTex = animatedRoughness || animatedMetallic
+                ? upload(api, "atlas_roughness_metallic", roughnessMetallicAtlas, atlasW, atlasH,
+                        TextureFormat.RG8_UNORM, TexturePurpose.ROUGHNESS_METALLIC)
+                : uploadCompressed("atlas_roughness_metallic", roughnessMetallicAtlas, atlasW, atlasH,
+                        AtlasBlockCompression.Encoding.ROUGHNESS_METALLIC);
         KavoraTexture emissiveTex  = hasAnyEmissive ? upload(api, "atlas_emissive", emissiveAtlas, atlasW, atlasH,
                 TextureFormat.RGBA8_UNORM, TexturePurpose.COLOR) : null;
         atlasEmissive = emissiveTex;
-        KavoraTexture sssTex       = hasAnySSS ? upload(api, "atlas_sss", sssThicknessAtlas, atlasW, atlasH,
-                TextureFormat.R8_UNORM, TexturePurpose.DATA, !animatedThickness) : null;
-        KavoraTexture sssAlbedoTex = hasAnySSS ? upload(api, "atlas_sss_albedo",
-                sssAlbedoAtlas, atlasW, atlasH, TextureFormat.RGBA8_UNORM, TexturePurpose.DATA, true) : null;
+        KavoraTexture sssTex = !hasAnySSS ? null : animatedThickness
+                ? upload(api, "atlas_sss", sssThicknessAtlas, atlasW, atlasH, TextureFormat.R8_UNORM, TexturePurpose.DATA)
+                : uploadCompressed("atlas_sss", sssThicknessAtlas, atlasW, atlasH,
+                        AtlasBlockCompression.Encoding.SSS_THICKNESS);
+        KavoraTexture sssAlbedoTex = hasAnySSS ? uploadCompressed("atlas_sss_albedo", sssAlbedoAtlas, atlasW, atlasH,
+                AtlasBlockCompression.Encoding.SSS_ALBEDO) : null;
         atlasNormalTex = normalTex;
         atlasHeightTex = heightTex;
-        atlasRoughnessTex = roughnessTex;
-        atlasMetallicTex = metallicTex;
+        atlasRoughnessMetallicTex = roughnessMetallicTex;
         atlasSssTex = sssTex;
         atlasSssAlbedoTex = sssAlbedoTex;
 
@@ -654,25 +673,10 @@ public class BlockTextureManager {
                 atlasMaterials[lt] = createAtlasTranslucentMaterial(lt, emissiveTex, normalTex);
             } else {
                 atlasMaterials[lt] = createAtlasOpaqueMaterial(lt, normalTex, heightTex,
-                        roughnessTex, metallicTex, emissiveTex, null, null);
+                        roughnessMetallicTex, emissiveTex, null, null);
                 atlasMaterialsSSS[lt] = hasAnySSS ? createAtlasOpaqueMaterial(lt, normalTex, heightTex,
-                        roughnessTex, metallicTex, emissiveTex,
+                        roughnessMetallicTex, emissiveTex,
                         sssTex, sssAlbedoTex) : null;
-            }
-        }
-        int sssCount = 0;
-        StringBuilder sssSprites = new StringBuilder();
-        for (SpriteEntry se : sprites) {
-            if (se.hasSSS) {
-                sssCount++;
-                int maxBlue = 0;
-                for (int y = 0; y < se.pixH; y++)
-                    for (int x = 0; x < se.pixW; x++) {
-                        int idx = (se.pixY + y) * atlasW + se.pixX + x;
-                        maxBlue = Math.max(maxBlue, sssThicknessAtlas[idx] & 0xFF);
-                    }
-                if (sssSprites.length() < 1000)
-                    sssSprites.append("\n  ").append(se.id).append(" (maxSSS=").append(maxBlue).append(')');
             }
         }
         LOGGER.info("Atlas materials created (normal={} height={} emissive={} sss={}, sssSprites={}{})",
@@ -680,18 +684,18 @@ public class BlockTextureManager {
     }
 
     private KavoraMaterial createAtlasOpaqueMaterial(int lt, KavoraTexture normalTex,
-                                               KavoraTexture heightTex, KavoraTexture roughnessTex,
-                                               KavoraTexture metallicTex, KavoraTexture emissiveTex,
+                                               KavoraTexture heightTex, KavoraTexture roughnessMetallicTex,
+                                               KavoraTexture emissiveTex,
                                                KavoraTexture sssTex,
                                                KavoraTexture sssAlbedoTex) {
         return createMaterialViaStore(buildAtlasOpaqueMaterialInfo(
-                lt, normalTex, heightTex, roughnessTex, metallicTex, emissiveTex,
+                lt, normalTex, heightTex, roughnessMetallicTex, emissiveTex,
                 sssTex, sssAlbedoTex, terrainEmissionIntensity()));
     }
 
     private MaterialInfo buildAtlasOpaqueMaterialInfo(int lt, KavoraTexture normalTex,
-                                               KavoraTexture heightTex, KavoraTexture roughnessTex,
-                                               KavoraTexture metallicTex, KavoraTexture emissiveTex,
+                                               KavoraTexture heightTex, KavoraTexture roughnessMetallicTex,
+                                               KavoraTexture emissiveTex,
                                                KavoraTexture sssTex,
                                                KavoraTexture sssAlbedoTex,
                                                float emissionIntensity) {
@@ -699,8 +703,7 @@ public class BlockTextureManager {
                 .albedoConstant(1f, 1f, 1f).roughnessConstant(1f).metallicConstant(1f)
                 .useDrawCallAlphaState(true);
         if (lt != L_SOLID) ob.alphaTestType(4).alphaReferenceValue(128);
-        if (roughnessTex != null) ob.roughnessTexture(roughnessTex.getHandle());
-        if (metallicTex != null)  ob.metallicTexture(metallicTex.getHandle());
+        if (roughnessMetallicTex != null) ob.roughnessTexture(roughnessMetallicTex.getHandle());
         if (heightTex != null)    ob.heightTexture(heightTex.getHandle()).displaceIn(POM_DISPLACE_IN);
         if (sssTex != null)       ob.subsurfaceExt(buildAtlasSSS(
                 lt == L_SOLID, sssTex, sssAlbedoTex));
@@ -740,8 +743,7 @@ public class BlockTextureManager {
                 L_CUTOUT,
                 atlasNormalTex,
                 atlasHeightTex,
-                atlasRoughnessTex,
-                atlasMetallicTex,
+                atlasRoughnessMetallicTex,
                 atlasEmissive,
                 null,
                 null,
@@ -1090,7 +1092,7 @@ public class BlockTextureManager {
     private void rebuildAtlasSssMaterial(int layerType) {
         destroyManagedMaterial(atlasMaterialsSSS[layerType]);
         atlasMaterialsSSS[layerType] = createAtlasOpaqueMaterial(layerType, atlasNormalTex,
-                atlasHeightTex, atlasRoughnessTex, atlasMetallicTex, atlasEmissive, atlasSssTex,
+                atlasHeightTex, atlasRoughnessMetallicTex, atlasEmissive, atlasSssTex,
                 atlasSssAlbedoTex);
     }
 
@@ -1113,7 +1115,7 @@ public class BlockTextureManager {
     /** Creates an entity-owned cutout material that shares the existing atlas textures. */
     public KavoraMaterial createGlintItemMaterial(KavoraTexture glint, MaterialInfo.GlintMode mode) {
         MaterialInfo info = buildAtlasOpaqueMaterialInfo(L_CUTOUT, atlasNormalTex, atlasHeightTex,
-                atlasRoughnessTex, atlasMetallicTex, atlasEmissive, null, null, terrainEmissionIntensity());
+                atlasRoughnessMetallicTex, atlasEmissive, null, null, terrainEmissionIntensity());
         if (glint != null) {
             info.glintTexture = glint.getHandle();
             info.glintMode = mode;
@@ -1345,8 +1347,16 @@ public class BlockTextureManager {
                                 boolean immutable) {
         ByteBuffer buf = DirectBufferPool.acquire(data.length);
         buf.put(data).flip();
+        return registerTexture(name, new KavoraTexture(w, h, fmt, purpose, buf, immutable));
+    }
+
+    private KavoraTexture uploadCompressed(String name, byte[] data, int w, int h,
+                                           AtlasBlockCompression.Encoding encoding) {
+        return registerTexture(name, AtlasBlockCompression.create(data, w, h, encoding));
+    }
+
+    private KavoraTexture registerTexture(String name, KavoraTexture tex) {
         try {
-            KavoraTexture tex = new KavoraTexture(w, h, fmt, purpose, buf, immutable);
             KavoraTextureStore.get().create(tex);
             managedTextures.add(tex);
             return tex;
@@ -1373,7 +1383,7 @@ public class BlockTextureManager {
     // ====================================================================
 
     public boolean isInitialized() { return initialized && !sprites.isEmpty(); }
-    public KavoraTexture getRoughnessAtlasTexture() { ensureInit(); return atlasRoughnessTex; }
+    public KavoraTexture getRoughnessMetallicAtlasTexture() { ensureInit(); return atlasRoughnessMetallicTex; }
 
     public void setLavaEmission(AtmosphereDimension dimension, LavaEmission.Profile profile) {
         lavaEmission.setProfile(dimension, profile);
@@ -1384,7 +1394,7 @@ public class BlockTextureManager {
         ensureInit();
         if (!initialized || atlasAlbedo == null) return;
         AtlasAnimationForwarder.flush(api, atlasAlbedo.getHandle(),
-                handle(atlasEmissive), handle(atlasRoughnessTex), handle(atlasMetallicTex), handle(atlasSssTex), lavaEmission);
+                handle(atlasEmissive), handle(atlasRoughnessMetallicTex), handle(atlasSssTex), lavaEmission);
     }
 
     private static long handle(KavoraTexture texture) { return texture == null ? 0 : texture.getHandle(); }
@@ -1408,8 +1418,7 @@ public class BlockTextureManager {
         atlasEmissive = null;
         atlasNormalTex = null;
         atlasHeightTex = null;
-        atlasRoughnessTex = null;
-        atlasMetallicTex = null;
+        atlasRoughnessMetallicTex = null;
         atlasSssTex = null;
         atlasSssAlbedoTex = null;
         if (api != null) {

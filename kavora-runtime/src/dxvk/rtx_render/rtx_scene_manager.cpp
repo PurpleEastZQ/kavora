@@ -1881,7 +1881,9 @@ namespace dxvk {
           }
         }
         trackTexture(opaqueMaterialData.getRoughnessTexture(), roughnessTextureIndex, hasTexcoords, true, &samplerFeedbackStamp);
-        trackTexture(opaqueMaterialData.getMetallicTexture(), metallicTextureIndex, hasTexcoords, true, &samplerFeedbackStamp);
+        if (!opaqueMaterialData.getRoughnessTexture().isPackedRoughnessMetallic()) {
+          trackTexture(opaqueMaterialData.getMetallicTexture(), metallicTextureIndex, hasTexcoords, true, &samplerFeedbackStamp);
+        }
 
         albedoOpacityConstant.xyz() = opaqueMaterialData.getAlbedoConstant();
         albedoOpacityConstant.w = opaqueMaterialData.getOpacityConstant();
@@ -1983,7 +1985,8 @@ namespace dxvk {
         vertexColorMaskTextureIndex,
         endPortalLayers,
         glintMode,
-        glintTextureIndex
+        glintTextureIndex,
+        opaqueMaterialData.getRoughnessTexture().isPackedRoughnessMetallic()
       };
 
       surfaceMaterial.emplace(opaqueSurfaceMaterial);

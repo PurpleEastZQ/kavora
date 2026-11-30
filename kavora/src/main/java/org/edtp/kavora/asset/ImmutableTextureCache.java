@@ -44,16 +44,11 @@ final class ImmutableTextureCache {
 
     record Key(int width, int height, int format, int purpose, int mipLevels, String pixels) {
         long imageBytes() {
-            int channels = purpose >= 2 && purpose <= 4 ? 2 : switch (format) {
-                case 4 -> 1;
-                case 5 -> 2;
-                case 6 -> 8;
-                case 7 -> 16;
-                default -> 4;
-            };
+            int imageFormat = purpose == TexturePurpose.NORMAL_DX || purpose == TexturePurpose.NORMAL_OGL
+                    ? TextureFormat.RG8_UNORM : format;
             long bytes = 0;
             for (int w = width, h = height, mip = 1;; w = Math.max(1, w / 2), h = Math.max(1, h / 2), mip++) {
-                bytes += (long) w * h * channels;
+                bytes += TextureFormat.mipByteSize(w, h, imageFormat);
                 if ((w == 1 && h == 1) || (mipLevels > 0 && mip == mipLevels)) return bytes;
             }
         }

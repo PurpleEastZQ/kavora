@@ -17,20 +17,23 @@ class LabPBRConverterTest {
     @Test
     void roughnessAtlasAndAnimationTablesMatchRemixPerceptualEncoding() {
         try (NativeImage source = new NativeImage(16, 16, false)) {
-            for (int s = 0; s < 256; s++) source.setPixel(s % 16, s / 16, 0xFF000000 | (s << 16));
-            byte[] atlas = new byte[18 * 18];
+            for (int s = 0; s < 256; s++) source.setPixel(s % 16, s / 16, 0xFF000000 | (s << 16) | (s << 8));
+            byte[] atlas = new byte[18 * 18 * 2];
             java.util.Arrays.fill(atlas, (byte) 37);
-            LabPBRConverter.blitRoughness(atlas, 18, source, 1, 1, 16, 16);
+            LabPBRConverter.blitRoughnessMetallic(atlas, 18, source, 1, 1, 16, 16);
             byte[] animation = LabPBRConverter.buildSRoughnessTable(source);
+            byte[] metal = LabPBRConverter.buildSMetallicTable(source);
             for (int s = 0; s < 256; s++) {
-                int roughness = atlas[(s / 16 + 1) * 18 + s % 16 + 1] & 255;
+                int index = 2 * ((s / 16 + 1) * 18 + s % 16 + 1);
+                int roughness = atlas[index] & 255;
                 assertEquals(255 - s, roughness);
                 assertEquals(roughness, animation[s] & 255);
+                assertEquals(metal[s], atlas[index + 1]);
                 double perceptual = roughness / 255.0;
                 assertEquals(Math.pow(1 - s / 255.0, 2), perceptual * perceptual, 1e-12);
             }
             assertEquals(37, atlas[0]);
-            assertEquals(37, atlas[17 * 18 + 17]);
+            assertEquals(37, atlas[atlas.length - 1]);
         }
     }
 

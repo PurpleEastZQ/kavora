@@ -698,7 +698,8 @@ struct RtOpaqueSurfaceMaterial {
     uint32_t vertexColorMaskTextureIndex = BINDING_INDEX_INVALID,
     uint8_t endPortalLayers = 0,
     uint8_t glintMode = 0,
-    uint32_t glintTextureIndex = BINDING_INDEX_INVALID
+    uint32_t glintTextureIndex = BINDING_INDEX_INVALID,
+    bool packedRoughnessMetallic = false
   ) :
     m_albedoOpacityTextureIndex{ albedoOpacityTextureIndex }, m_secondaryTextureIndex{secondaryTextureIndex}, m_normalTextureIndex{ normalTextureIndex },
     m_tangentTextureIndex { tangentTextureIndex }, m_heightTextureIndex { heightTextureIndex }, m_roughnessTextureIndex{ roughnessTextureIndex },
@@ -711,6 +712,7 @@ struct RtOpaqueSurfaceMaterial {
     m_thinFilmThicknessConstant { thinFilmThicknessConstant }, m_samplerIndex{ samplerIndex }, m_displaceIn{ displaceIn },
     m_displaceOut{ displaceOut },
     m_enableDlssControlMask{ enableDlssControlMask }, m_endPortalLayers{ endPortalLayers }, m_glintMode{ glintMode },
+    m_packedRoughnessMetallic{ packedRoughnessMetallic },
     m_dlssControlMaskIntensity{ dlssControlMaskIntensity },
     m_dlssControlMaskToneStrength{ dlssControlMaskToneStrength },
     m_dlssControlMaskStructuralStrength{ dlssControlMaskStructuralStrength },
@@ -729,6 +731,9 @@ struct RtOpaqueSurfaceMaterial {
     uint16_t flags = surfaceMaterialTypeOpaque;
     if (m_glintTextureIndex != BINDING_INDEX_INVALID) {
       flags |= uint16_t(m_glintMode) << OPAQUE_SURFACE_MATERIAL_GLINT_MODE_SHIFT;
+    }
+    if (m_packedRoughnessMetallic) {
+      flags |= OPAQUE_SURFACE_MATERIAL_FLAG_PACKED_ROUGHNESS_METALLIC;
     }
 
     // For decode process, see surface_material_types.slang
@@ -1042,6 +1047,9 @@ private:
       &HashStruct::secondaryTextureIndex,
       &HashStruct::reliefSamplerIndex,
       &HashStruct::vertexColorMaskTextureIndex>(hashData);
+    if (m_packedRoughnessMetallic) {
+      m_cachedHash = XXH64(&m_packedRoughnessMetallic, sizeof(m_packedRoughnessMetallic), m_cachedHash);
+    }
     if (m_endPortalLayers) {
       m_cachedHash = XXH64(&m_endPortalLayers, sizeof(m_endPortalLayers), m_cachedHash);
     }
@@ -1099,6 +1107,7 @@ private:
   bool m_enableDlssControlMask;
   uint8_t m_endPortalLayers;
   uint8_t m_glintMode;
+  bool m_packedRoughnessMetallic;
   float m_dlssControlMaskIntensity;
   float m_dlssControlMaskToneStrength;
   float m_dlssControlMaskStructuralStrength;

@@ -607,7 +607,11 @@ OpaqueSurfaceMaterialInteraction opaqueSurfaceMaterialInteractionCreatePrepared(
 
   float metallic = opaqueSurfaceMaterial.metallicConstant;
 
-  if (metallicLoaded)
+  if (roughnessLoaded && opaqueSurfaceMaterial.hasPackedRoughnessMetallic())
+  {
+    metallic = roughnessSample.y;
+  }
+  else if (metallicLoaded)
   {
     metallic = metallicSample.x;
   }

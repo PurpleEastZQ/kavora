@@ -9,6 +9,7 @@ import org.edtp.kavora.util.DirectBufferPool;
 import org.edtp.kavora.texture.ParticleAtlasManager;
 import org.edtp.kavora.particle.KavoraParticleRenderer;
 import org.edtp.kavora.texture.LabPBRConverter;
+import org.edtp.kavora.texture.AtlasBlockCompression;
 import org.edtp.kavora.texture.DynamicTextureCache;
 import org.edtp.kavora.texture.BlockTextureManager;
 import org.edtp.kavora.profiling.ProfileScope;
@@ -617,8 +618,7 @@ public class KavoraEntitySubmitter {
         boolean resourceBacked;
         KavoraTexture normal;
         KavoraTexture height;
-        KavoraTexture roughness;
-        KavoraTexture metallic;
+        KavoraTexture roughnessMetallic;
         KavoraTexture emissive;
         boolean hasSssMask;
         KavoraTexture sssAlbedo;
@@ -2450,12 +2450,10 @@ public class KavoraEntitySubmitter {
             int pixelCount = w * h;
             byte[] normalData = new byte[pixelCount * 4];
             byte[] heightData = new byte[pixelCount];
-            byte[] roughData = new byte[pixelCount];
-            byte[] metalData = new byte[pixelCount];
+            byte[] roughnessMetallicData = LabPBRConverter.createRoughnessMetallic(pixelCount);
             byte[] emissiveData = new byte[pixelCount * 4];
             byte[] sssAlbedoData = LabPBRConverter.createSingleScatteringAlbedoFallback(pixels);
             Arrays.fill(heightData, (byte) 255);
-            Arrays.fill(roughData, (byte) 180);
             fillFlatNormals(normalData);
 
             boolean hasNormal = false;
@@ -2483,8 +2481,7 @@ public class KavoraEntitySubmitter {
                         hasNormal = true;
                     }
                     if (sImg != null) {
-                        LabPBRConverter.blitRoughness(roughData, w, sImg, x, y, spriteW, spriteH);
-                        LabPBRConverter.blitMetallic(metalData, w, sImg, x, y, spriteW, spriteH);
+                        LabPBRConverter.blitRoughnessMetallic(roughnessMetallicData, w, sImg, x, y, spriteW, spriteH);
                         hasSpecular = true;
                         if (LabPBRConverter.hasEmissiveData(sImg)) {
                             LabPBRConverter.blitEmissive(emissiveData, w, pixels, sImg,
@@ -2509,8 +2506,7 @@ public class KavoraEntitySubmitter {
             org.edtp.kavora.texture.SpriteAtlasContent.extrudePadding(atlas, pixels, 4);
             org.edtp.kavora.texture.SpriteAtlasContent.extrudePadding(atlas, normalData, 4);
             org.edtp.kavora.texture.SpriteAtlasContent.extrudePadding(atlas, heightData, 1);
-            org.edtp.kavora.texture.SpriteAtlasContent.extrudePadding(atlas, roughData, 1);
-            org.edtp.kavora.texture.SpriteAtlasContent.extrudePadding(atlas, metalData, 1);
+            org.edtp.kavora.texture.SpriteAtlasContent.extrudePadding(atlas, roughnessMetallicData, 2);
             org.edtp.kavora.texture.SpriteAtlasContent.extrudePadding(atlas, emissiveData, 4);
             org.edtp.kavora.texture.SpriteAtlasContent.extrudePadding(atlas, sssAlbedoData, 4);
             EntityTextureSet textures = new EntityTextureSet();
@@ -2523,15 +2519,13 @@ public class KavoraEntitySubmitter {
             }
             if (hasNormal) {
                 textures.normal = uploadAtlasChannel(textures, textureId, "normal", normalData, w, h,
-                        TextureFormat.RGBA8_UNORM, TexturePurpose.NORMAL_DX);
+                        AtlasBlockCompression.Encoding.NORMAL);
                 textures.height = uploadAtlasChannel(textures, textureId, "height", heightData, w, h,
                         TextureFormat.R8_UNORM, TexturePurpose.HEIGHTMAP);
             }
             if (hasSpecular) {
-                textures.roughness = uploadAtlasChannel(textures, textureId, "roughness", roughData, w, h,
-                        TextureFormat.R8_UNORM, TexturePurpose.DATA);
-                textures.metallic = uploadAtlasChannel(textures, textureId, "metallic", metalData, w, h,
-                        TextureFormat.R8_UNORM, TexturePurpose.DATA);
+                textures.roughnessMetallic = uploadAtlasChannel(textures, textureId, "roughnessMetallic",
+                        roughnessMetallicData, w, h, AtlasBlockCompression.Encoding.ROUGHNESS_METALLIC);
             }
             if (hasEmissive) {
                 textures.emissive = uploadAtlasChannel(textures, textureId, "emissive", emissiveData, w, h,
@@ -2540,7 +2534,7 @@ public class KavoraEntitySubmitter {
             if (hasSss) {
                 textures.hasSssMask = true;
                 textures.sssAlbedo = uploadAtlasChannel(textures, textureId, "sssAlbedo", sssAlbedoData, w, h,
-                        TextureFormat.RGBA8_UNORM, TexturePurpose.DATA);
+                        AtlasBlockCompression.Encoding.SSS_ALBEDO);
             }
             textures.hasPBR = hasNormal || hasSpecular || hasSss;
             LOGGER.info("Created entity atlas textures for {} ({}x{}, {} sprites, LabPBR={})",
@@ -2705,15 +2699,11 @@ public class KavoraEntitySubmitter {
             textures.hasPBR = true;
         }
         if (sImg != null) {
-            byte[] roughData = new byte[w * h];
-            byte[] metalData = new byte[w * h];
+            byte[] roughnessMetallicData = new byte[w * h * 2];
             byte[] emissData = new byte[w * h * 4];
-            LabPBRConverter.blitRoughness(roughData, w, sImg, 0, 0, w, h);
-            LabPBRConverter.blitMetallic(metalData, w, sImg, 0, 0, w, h);
-            textures.roughness = uploadAndOwn(textures, "entity_r_" + textureName, roughData, w, h,
-                    TextureFormat.R8_UNORM, TexturePurpose.DATA);
-            textures.metallic = uploadAndOwn(textures, "entity_m_" + textureName, metalData, w, h,
-                    TextureFormat.R8_UNORM, TexturePurpose.DATA);
+            LabPBRConverter.blitRoughnessMetallic(roughnessMetallicData, w, sImg, 0, 0, w, h);
+            textures.roughnessMetallic = uploadAndOwn(textures, "entity_rm_" + textureName, roughnessMetallicData, w, h,
+                    TextureFormat.RG8_UNORM, TexturePurpose.ROUGHNESS_METALLIC);
             if (LabPBRConverter.hasEmissiveData(sImg)) {
                 LabPBRConverter.blitEmissive(emissData, w, albedoRGBA, sImg, 0, 0, w, h, 0f);
                 textures.emissive = uploadAndOwn(textures, "entity_e_" + textureName, emissData, w, h,
@@ -2738,8 +2728,8 @@ public class KavoraEntitySubmitter {
     private KavoraMaterial createMaterial(EntityMaterialKey key, EntityTextureSet textures) {
         MaterialInfoOpaqueEXT.Builder opaque = MaterialInfoOpaqueEXT.builder()
                 .albedoConstant(1f, 1f, 1f)
-                .roughnessConstant(textures.roughness != null ? 1f : 0.7f)
-                .metallicConstant(textures.metallic != null ? 1f : 0f);
+                .roughnessConstant(textures.roughnessMetallic != null ? 1f : 0.7f)
+                .metallicConstant(textures.roughnessMetallic != null ? 1f : 0f);
 
         RenderLayerUtils.SurfaceMode baseMode = key.surfaceMode().base();
         switch (baseMode) {
@@ -2762,8 +2752,7 @@ public class KavoraEntitySubmitter {
             // It's the instance info that determines which surfaces are opaque and which blend, not the material itself.
             opaque.useDrawCallAlphaState(true);
         }
-        if (textures.roughness != null) opaque.roughnessTexture(textures.roughness.getHandle());
-        if (textures.metallic != null) opaque.metallicTexture(textures.metallic.getHandle());
+        if (textures.roughnessMetallic != null) opaque.roughnessTexture(textures.roughnessMetallic.getHandle());
         if (textures.height != null) {
             opaque.heightTexture(textures.height.getHandle()).displaceIn(POM_DISPLACE_IN);
         }
@@ -2803,7 +2792,7 @@ public class KavoraEntitySubmitter {
                         + "specular={}, emissive={}, sss={}, sssProfile={})",
                 key.textureId(), key.surfaceMode(), textures.hasPBR,
                 textures.normal != null, textures.height != null,
-                textures.roughness != null || textures.metallic != null,
+                textures.roughnessMetallic != null,
                 emissive != null, hasSubsurface,
                 hasSubsurface ? "diffusion" : "none");
         return material;
@@ -2841,6 +2830,14 @@ public class KavoraEntitySubmitter {
         return uploadAndOwn(textures, name, data, width, height, format, purpose, true);
     }
 
+    private KavoraTexture uploadAtlasChannel(EntityTextureSet textures, Identifier atlasId, String channel,
+                                             byte[] data, int width, int height, AtlasBlockCompression.Encoding encoding) {
+        KavoraTexture texture = registerTexture(atlasId + "/" + channel,
+                AtlasBlockCompression.create(data, width, height, encoding));
+        textures.own(texture);
+        return texture;
+    }
+
     private KavoraTexture uploadAndOwn(EntityTextureSet textures, String name, byte[] data,
                                       int width, int height, int format, int purpose, boolean immutable) {
         KavoraTexture texture = uploadPixels(name, data, width, height, format, purpose, immutable);
@@ -2875,8 +2872,11 @@ public class KavoraEntitySubmitter {
                                       boolean immutable) {
         ByteBuffer buf = DirectBufferPool.acquire(data.length);
         buf.put(data).flip();
+        return registerTexture(name, new KavoraTexture(w, h, format, purpose, buf, immutable));
+    }
+
+    private KavoraTexture registerTexture(String name, KavoraTexture tex) {
         try {
-            KavoraTexture tex = new KavoraTexture(w, h, format, purpose, buf, immutable);
             return KavoraTextureStore.get().create(tex);
         } catch (RemixException e) {
             LOGGER.error("Failed to upload texture {}: {}", name, e.getMessage());

@@ -44,6 +44,18 @@ int main() {
   require(patch.rowPitch == 12 && patch.pixels.size() == 24, "snapshot strips unused pitch");
   for (uint32_t y = 0; y < 2; y++) for (uint32_t x = 0; x < 12; x++)
     require(patch.pixels[y * 12 + x] == pitched[7 + y * 19 + x], "snapshot owns exact incoming patch bytes");
+  for (uint32_t format : { 9u, 10u, 11u }) {
+    const uint32_t bytes = blockBytes(format);
+    TextureInfo compressed(7, 5, format, 1, 3);
+    std::vector<uint8_t> chain(6 * bytes);
+    for (size_t i = 0; i < chain.size(); i++) chain[i] = uint8_t(i);
+    auto uploads = initialUploads(compressed, format, chain.data());
+    require(uploads.size() == 3 && uploads[0].rowPitch == 2 * bytes, "BC stride counts partial blocks");
+    require(uploads[0].pixels.size() == 4 * bytes && uploads[1].pixels.size() == bytes && uploads[2].pixels.size() == bytes,
+            "BC mip levels below 4x4 retain one block");
+    require(uploads[2].pixels.front() == uint8_t(5 * bytes), "authored BC mips start after full blocks");
+    require(!compressed.validPatch(0, 0, 0, 7, 5, 2 * bytes, format), "BC images cannot be patched");
+  }
   std::mt19937 random(77);
   for (uint32_t format : { 0u, 1u, 2u, 3u, 5u, 6u, 7u }) {
     for (uint32_t purpose : { 0u, 1u, 2u, 3u }) {

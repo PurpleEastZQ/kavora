@@ -146,14 +146,14 @@ final class KavoraQualitySceneChecks {
 
     private static void setAutomaticMaterials(ClientGameTestContext context, boolean enabled) {
         if (context.computeOnClient(client -> BlockTextureManager.get().isAutoPbr() == enabled)) return;
-        long previous = context.computeOnClient(client -> BlockTextureManager.get().getRoughnessAtlasTexture().getHandle());
+        long previous = context.computeOnClient(client -> BlockTextureManager.get().getRoughnessMetallicAtlasTexture().getHandle());
         context.runOnClient(client -> {
             var textures = BlockTextureManager.get();
             textures.setAutoPbr(enabled);
             if (textures.commitMaterialSettings()) KavoraMod.rebuildTerrainForMaterialSettings();
         });
         context.waitFor(client -> BlockTextureManager.get().isInitialized()
-                && BlockTextureManager.get().getRoughnessAtlasTexture().getHandle() != previous, 400);
+                && BlockTextureManager.get().getRoughnessMetallicAtlasTexture().getHandle() != previous, 400);
         context.waitFor(client -> {
             var terrain = KavoraMod.renderer.getChunkManager().getTerrainDiagnostics();
             return terrain.columnsPublished() > 0 && terrain.pendingBuilds() == 0 && terrain.readyMeshes() == 0;

@@ -159,7 +159,7 @@ public final class AutoPbr {
     }
 
     /** Writes roughness (perceptual, as the atlas holds it) and metalness for an atlas region. */
-    static void writeMaterial(byte[] albedoRGBA, byte[] roughnessAtlas, byte[] metallicAtlas, int atlasW,
+    static void writeMaterial(byte[] albedoRGBA, byte[] roughnessMetallicAtlas, int atlasW,
                               int ox, int oy, int w, int h, Surface surface) {
         float mean = 0.0f;
         int count = 0;
@@ -177,8 +177,8 @@ public final class AutoPbr {
                 int pixel = (oy + y) * atlasW + ox + x;
                 float lum = luminance(albedoRGBA, pixel * 4);
                 float roughness = surface.roughness() + surface.roughnessVariation() * (mean - lum) * 2.0f;
-                roughnessAtlas[pixel] = (byte) toByte(Math.max(0.02f, Math.min(1.0f, roughness)));
-                metallicAtlas[pixel] = (byte) (surface.metal() ? 255 : 0);
+                roughnessMetallicAtlas[pixel * 2] = (byte) toByte(Math.max(0.02f, Math.min(1.0f, roughness)));
+                roughnessMetallicAtlas[pixel * 2 + 1] = (byte) (surface.metal() ? 255 : 0);
             }
         }
     }

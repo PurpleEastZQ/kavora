@@ -17,12 +17,11 @@ final class AnimatedTexturePatches {
             BlockTextureManager.AnimatedSpriteLabPBR pbr,
             int currentX, int currentY, int nextX, int nextY, float blend,
             BuiltinEmission.Mask mask, int paddingX, int paddingY,
-            TexturePatch albedo, TexturePatch emissive, TexturePatch roughness,
-            TexturePatch metallic, TexturePatch thickness) {
+            TexturePatch albedo, TexturePatch emissive, TexturePatch roughnessMetallic, TexturePatch thickness) {
         byte[] ao = pbr == null ? null : pbr.aoTable;
         byte[] emission = emissive != null && pbr != null && pbr.hasPerPixelEmissive ? pbr.sAlphaTable : null;
-        byte[] rough = roughness == null ? null : pbr.sRoughnessTable;
-        byte[] metal = metallic == null ? null : pbr.sMetallicTable;
+        byte[] rough = roughnessMetallic == null ? null : pbr.sRoughnessTable;
+        byte[] metal = roughnessMetallic == null ? null : pbr.sMetallicTable;
         byte[] sss = thickness == null ? null : pbr.sSssTable;
         boolean sampleS = emission != null || rough != null || metal != null || sss != null;
         int sw = sampleS ? pbr.sW : 1, sh = sampleS ? pbr.sH : 1;
@@ -38,10 +37,9 @@ final class AnimatedTexturePatches {
             int si = y * sourcePitch;
             int ai = (y + paddingY) * albedo.rowPitch + paddingX * 4;
             int ei = emissive == null ? 0 : (y + paddingY) * emissive.rowPitch + paddingX * 4;
-            int ri = roughness == null ? 0 : (y + paddingY) * roughness.rowPitch + paddingX;
-            int mi = metallic == null ? 0 : (y + paddingY) * metallic.rowPitch + paddingX;
+            int ri = roughnessMetallic == null ? 0 : (y + paddingY) * roughnessMetallic.rowPitch + paddingX * 2;
             int ti = thickness == null ? 0 : (y + paddingY) * thickness.rowPitch + paddingX;
-            for (int x = 0; x < width; x++, si += 4, ai += 4, ei += 4, ri++, mi++, ti++) {
+            for (int x = 0; x < width; x++, si += 4, ai += 4, ei += 4, ri += 2, ti++) {
                 int rgba = source.getInt(si);
                 if (!sourceLittleEndian) rgba = Integer.reverseBytes(rgba);
                 int r = rgba & 255, g = (rgba >>> 8) & 255, blue = (rgba >>> 16) & 255;
@@ -50,8 +48,10 @@ final class AnimatedTexturePatches {
                         | (r * occlusion / 255) | (g * occlusion / 255) << 8 | (blue * occlusion / 255) << 16;
                 albedo.pixelData.putInt(ai, albedoLittleEndian ? albedoRgba : Integer.reverseBytes(albedoRgba));
                 int current = sr + sx, next = nr + nx;
-                if (rough != null) roughness.pixelData.put(ri, sample(rough, current, next, a, b));
-                if (metal != null) metallic.pixelData.put(mi, sample(metal, current, next, a, b));
+                if (roughnessMetallic != null) {
+                    roughnessMetallic.pixelData.put(ri, sample(rough, current, next, a, b));
+                    roughnessMetallic.pixelData.put(ri + 1, sample(metal, current, next, a, b));
+                }
                 if (sss != null) thickness.pixelData.put(ti, sample(sss, current, next, a, b));
                 if (emissive != null) {
                     float factor;
@@ -72,8 +72,7 @@ final class AnimatedTexturePatches {
         }
         finish(albedo, width, height, paddingX, paddingY, 4);
         finish(emissive, width, height, paddingX, paddingY, 4);
-        finish(roughness, width, height, paddingX, paddingY, 1);
-        finish(metallic, width, height, paddingX, paddingY, 1);
+        finish(roughnessMetallic, width, height, paddingX, paddingY, 2);
         finish(thickness, width, height, paddingX, paddingY, 1);
     }
 

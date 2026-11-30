@@ -11,9 +11,10 @@ namespace dxvk::remixapiTexture {
   };
 
   inline Upload snapshotPatch(uint32_t mip, Rect rect, uint32_t format, const uint8_t* pPixels, uint32_t sourcePitch) {
-    const uint32_t pitch = (rect.right - rect.left) * pixelSize(format);
-    Upload upload { mip, rect, pitch, std::vector<uint8_t>(size_t(pitch) * (rect.bottom - rect.top)) };
-    for (uint32_t y = 0; y < rect.bottom - rect.top; y++) {
+    const uint32_t pitch = uint32_t(rowBytes(format, rect.right - rect.left));
+    const uint32_t rows = blockCount(format, rect.bottom - rect.top);
+    Upload upload { mip, rect, pitch, std::vector<uint8_t>(size_t(pitch) * rows) };
+    for (uint32_t y = 0; y < rows; y++) {
       memcpy(upload.pixels.data() + size_t(y) * pitch, pPixels + size_t(y) * sourcePitch, pitch);
     }
     return upload;
@@ -39,9 +40,9 @@ namespace dxvk::remixapiTexture {
         }
         uploads.push_back(std::move(upload));
       } else {
-        uploads.push_back(snapshotPatch(mip, rect, info.format, pPixels, size.width * pixelSize(info.format)));
+        uploads.push_back(snapshotPatch(mip, rect, info.format, pPixels, uint32_t(rowBytes(info.format, size.width))));
       }
-      pPixels += size_t(size.width) * size.height * pixelSize(sourceFormat);
+      pPixels += mipBytes(sourceFormat, size.width, size.height);
     }
     return uploads;
   }

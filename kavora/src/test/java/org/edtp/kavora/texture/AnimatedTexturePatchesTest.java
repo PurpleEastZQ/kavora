@@ -35,9 +35,9 @@ class AnimatedTexturePatchesTest {
                 TexturePatch a = patch(w, h, px, py, 4), e = patch(w, h, px, py, 4);
                 a.pixelData.order((variant & 2) == 0 ? ByteOrder.LITTLE_ENDIAN : ByteOrder.BIG_ENDIAN);
                 e.pixelData.order((variant & 4) == 0 ? ByteOrder.LITTLE_ENDIAN : ByteOrder.BIG_ENDIAN);
-                TexturePatch r = patch(w, h, px, py, 1), m = patch(w, h, px, py, 1), t = patch(w, h, px, py, 1);
+                TexturePatch rm = patch(w, h, px, py, 2), t = patch(w, h, px, py, 1);
                 AnimatedTexturePatches.compose(source, pitch, w, h, pbr, cx, cy, nx, ny, blend,
-                        null, px, py, a, e, r, m, t);
+                        null, px, py, a, e, rm, t);
                 byte[] converted = new byte[w * h * 4];
                 if (ao != null) AnimatedTextureReference.applyAOToPatch(converted, w * 4, source, pitch, ao, aw, ah, cx, cy, w, h);
                 else AnimatedTextureReference.copyAlbedoPatch(converted, w * 4, source, pitch, w, h);
@@ -45,13 +45,15 @@ class AnimatedTexturePatchesTest {
                 AnimatedTextureReference.buildEmissivePatch(converted, w * 4, source, pitch, alpha, sw, sh,
                         cx, cy, nx, ny, blend, w, h, 0f);
                 assertPixels(converted, w, h, 4, px, py, e);
-                byte[][] tables = {pbr.sRoughnessTable, pbr.sMetallicTable, pbr.sSssTable};
-                TexturePatch[] outputs = {r, m, t};
-                byte[] values = new byte[w * h];
-                for (int channel = 0; channel < 3; channel++) {
+                byte[][] tables = {pbr.sRoughnessTable, pbr.sMetallicTable};
+                byte[] values = new byte[w * h], packed = new byte[w * h * 2];
+                for (int channel = 0; channel < 2; channel++) {
                     AnimatedTextureReference.buildR8Patch(values, w, tables[channel], sw, sh, cx, cy, nx, ny, blend, w, h);
-                    assertPixels(values, w, h, 1, px, py, outputs[channel]);
+                    for (int i = 0; i < values.length; i++) packed[2 * i + channel] = values[i];
                 }
+                assertPixels(packed, w, h, 2, px, py, rm);
+                AnimatedTextureReference.buildR8Patch(values, w, pbr.sSssTable, sw, sh, cx, cy, nx, ny, blend, w, h);
+                assertPixels(values, w, h, 1, px, py, t);
                 assertEquals(0, source.position());
                 assertArrayEquals(raw, sourceBytes(source));
             }
@@ -66,13 +68,13 @@ class AnimatedTexturePatchesTest {
         TexturePatch a = patch(w, h, 2, 3, 4), e = patch(w, h, 2, 3, 4);
         BuiltinEmission.Mask mask = (u, v, rgba) -> u < .3f ? 0f : v * 2f * ((rgba & 255) / 255f);
         AnimatedTexturePatches.compose(source, pitch, w, h, null, 0, 0, 4, 3, .5f,
-                mask, 2, 3, a, e, null, null, null);
+                mask, 2, 3, a, e, null, null);
         assertPixels(raw, w, h, 4, 2, 3, a);
         byte[] converted = new byte[raw.length];
         AnimatedTextureReference.buildEmissiveMaskPatch(converted, pitch, source, pitch, w, h, mask);
         assertPixels(converted, w, h, 4, 2, 3, e);
         AnimatedTexturePatches.compose(source, pitch, w, h, null, 0, 0, 0, 0, 0f,
-                null, 2, 3, a, null, null, null, null);
+                null, 2, 3, a, null, null, null);
         assertPixels(raw, w, h, 4, 2, 3, a);
     }
 

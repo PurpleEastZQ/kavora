@@ -27,5 +27,8 @@ public final class TexturePurpose {
     /** Height/displacement map: mip levels use max-reduction for hierarchical POM */
     public static final int HEIGHTMAP = 5;
 
+    /** Linear roughness (R) and metallic (G) bound through the opaque roughness slot. */
+    public static final int ROUGHNESS_METALLIC = 6;
+
     private TexturePurpose() {}
 }

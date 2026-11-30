@@ -60,7 +60,7 @@ class AutoPbrTest {
         AutoPbr.writeNormal(albedo, normals, 2, 0, 0, 2, 1, 1);
         assertEquals(31, normals[0]);
         assertEquals(31, normals[1]);
-        AutoPbr.writeMaterial(albedo, new byte[2], new byte[2], 2, 0, 0, 2, 1, surface("dirt"));
+        AutoPbr.writeMaterial(albedo, new byte[4], 2, 0, 0, 2, 1, surface("dirt"));
         assertArrayEquals(original, albedo);
     }
 }

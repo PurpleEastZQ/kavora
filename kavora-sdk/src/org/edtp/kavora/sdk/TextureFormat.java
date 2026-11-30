@@ -35,5 +35,35 @@ public final class TextureFormat {
     /** Single-channel 32-bit float */
     public static final int R32_SFLOAT = 8;
 
+    public static final int BC3_UNORM = 9;
+    public static final int BC4_UNORM = 10;
+    public static final int BC5_UNORM = 11;
+
+    public static boolean isBlockCompressed(int format) {
+        return format == BC3_UNORM || format == BC4_UNORM || format == BC5_UNORM;
+    }
+
+    /** Packed byte count for one mip level, including partial compression blocks. */
+    public static long mipByteSize(int width, int height, int format) {
+        if (width <= 0 || height <= 0) throw new IllegalArgumentException("Invalid texture dimensions");
+        if (isBlockCompressed(format)) {
+            return Math.multiplyExact(((width + 3L) / 4) * ((height + 3L) / 4), format == BC4_UNORM ? 8 : 16);
+        }
+        int bytes = bytesPerPixel(format);
+        if (bytes == 0) throw new IllegalArgumentException("Invalid texture format");
+        return Math.multiplyExact((long) width * height, bytes);
+    }
+
+    static int bytesPerPixel(int format) {
+        return switch (format) {
+            case RGBA8_UNORM, RGBA8_SRGB, BGRA8_UNORM, BGRA8_SRGB, R32_SFLOAT -> 4;
+            case R8_UNORM -> 1;
+            case RG8_UNORM -> 2;
+            case RGBA16_SFLOAT -> 8;
+            case RGBA32_SFLOAT -> 16;
+            default -> 0;
+        };
+    }
+
     private TextureFormat() {}
 }

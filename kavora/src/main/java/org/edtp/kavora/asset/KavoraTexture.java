@@ -25,6 +25,7 @@ public class KavoraTexture extends KavoraAssetBase {
     private int purpose;
     private ByteBuffer pixelData;
     private final boolean immutable;
+    private final int mipLevels;
     private KavoraTextureStore ownerStore;
 
     public KavoraTexture(int width, int height, int format, int purpose, ByteBuffer pixelData) {
@@ -33,12 +34,17 @@ public class KavoraTexture extends KavoraAssetBase {
 
     /** Immutable textures retain only GPU storage once their initial upload has completed. */
     public KavoraTexture(int width, int height, int format, int purpose, ByteBuffer pixelData, boolean immutable) {
+        this(width, height, format, purpose, pixelData, immutable, 0);
+    }
+
+    public KavoraTexture(int width, int height, int format, int purpose, ByteBuffer pixelData, boolean immutable, int mipLevels) {
         this.width = width;
         this.height = height;
         this.format = format;
         this.purpose = purpose;
         this.pixelData = pixelData;
         this.immutable = immutable;
+        this.mipLevels = mipLevels;
     }
 
     void attachStore(KavoraTextureStore store) {
@@ -56,6 +62,7 @@ public class KavoraTexture extends KavoraAssetBase {
         info.purpose = purpose;
         info.pixelData = pixelData;
         info.immutable = immutable;
+        info.mipLevels = mipLevels;
 
         long result = ownerStore.createAllocation(api, info);
         Reference.reachabilityFence(pixelData);

@@ -559,12 +559,15 @@ public final class RemixBridge {
     public static long createTextureFromMemory(long hash, ByteBuffer pixelData,
             int width, int height, int format, int purpose, int mipLevels, boolean immutable) {
         if (mipLevels < 0 || mipLevels > 32) throw new IllegalArgumentException("Invalid authored mip count");
-        long bytes = textureBytes(width, height, format);
+        if (TextureFormat.isBlockCompressed(format) && (!immutable || mipLevels == 0)) {
+            throw new IllegalArgumentException("BC textures require immutable authored mip levels");
+        }
+        long bytes = TextureFormat.mipByteSize(width, height, format);
         if (mipLevels > 0) {
             for (int mip = 1, w = width, h = height; mip < mipLevels; mip++) {
                 if (w == 1 && h == 1) throw new IllegalArgumentException("Mip count exceeds texture dimensions");
                 w = Math.max(1, w / 2); h = Math.max(1, h / 2);
-                bytes = Math.addExact(bytes, textureBytes(w, h, format));
+                bytes = Math.addExact(bytes, TextureFormat.mipByteSize(w, h, format));
             }
         }
         try (Scratch arena = scratch()) {
@@ -953,7 +956,7 @@ public final class RemixBridge {
                 entries.set(ADDRESS, entry + TextureUploadLayout.PATCHES, pointer(patches.address() + patchIndex * patchStride));
                 for (int j = 0; j < entryPatchCounts[i]; j++, patchIndex++) {
                     int k = patchIndex;
-                    int bpp = bytesPerPixel(formats[k]);
+                    int bpp = TextureFormat.bytesPerPixel(formats[k]);
                     if (mipLevels != null && (mipLevels[k] < 0 || mipLevels[k] > 31)) return ErrorCode.INVALID_ARGUMENTS;
                     if (dstXs[k] < 0 || dstYs[k] < 0 || widths[k] <= 0 || heights[k] <= 0 || bpp == 0)
                         return ErrorCode.INVALID_ARGUMENTS;
@@ -984,21 +987,6 @@ public final class RemixBridge {
         } finally {
             Reference.reachabilityFence(pixelBuffers);
         }
-    }
-    private static long textureBytes(int width, int height, int format) {
-        int bpp = bytesPerPixel(format);
-        if (width <= 0 || height <= 0 || bpp == 0) throw new IllegalArgumentException("Invalid texture dimensions or format");
-        return Math.multiplyExact(Math.multiplyExact((long) width, height), bpp);
-    }
-    private static int bytesPerPixel(int format) {
-        return switch (format) {
-            case TextureFormat.RGBA8_UNORM, TextureFormat.RGBA8_SRGB, TextureFormat.BGRA8_UNORM, TextureFormat.BGRA8_SRGB, TextureFormat.R32_SFLOAT -> 4;
-            case TextureFormat.R8_UNORM -> 1;
-            case TextureFormat.RG8_UNORM -> 2;
-            case TextureFormat.RGBA16_SFLOAT -> 8;
-            case TextureFormat.RGBA32_SFLOAT -> 16;
-            default -> 0;
-        };
     }
     /** Copies SDK capabilities into a holder without retaining native strings or scratch segments. */
     public static int getFrameGenerationCapabilities(FrameGenerationCapabilities output) {

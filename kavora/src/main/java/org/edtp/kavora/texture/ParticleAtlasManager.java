@@ -106,12 +106,10 @@ public class ParticleAtlasManager {
             int pixels = atlasW * atlasH;
             byte[] normalAtlas    = new byte[pixels * 4];
             byte[] heightAtlas    = new byte[pixels];
-            byte[] roughnessAtlas = new byte[pixels];
-            byte[] metallicAtlas  = new byte[pixels];
+            byte[] roughnessMetallicAtlas = LabPBRConverter.createRoughnessMetallic(pixels);
             byte[] emissiveAtlas  = new byte[pixels * 4];
 
             Arrays.fill(heightAtlas, (byte) 255);
-            Arrays.fill(roughnessAtlas, (byte) 180);
             for (int i = 0; i < pixels; i++) {
                 int idx4 = i * 4;
                 normalAtlas[idx4]     = (byte) 128;
@@ -145,8 +143,7 @@ public class ParticleAtlasManager {
                         hasAnyHeight = true;
                     }
                     if (sImg != null) {
-                        LabPBRConverter.blitRoughness(roughnessAtlas, atlasW, sImg, pixX, pixY, pixW, pixH);
-                        LabPBRConverter.blitMetallic(metallicAtlas, atlasW, sImg, pixX, pixY, pixW, pixH);
+                        LabPBRConverter.blitRoughnessMetallic(roughnessMetallicAtlas, atlasW, sImg, pixX, pixY, pixW, pixH);
                     }
                     if (sImg != null && LabPBRConverter.hasEmissiveData(sImg)) {
                         LabPBRConverter.blitEmissive(emissiveAtlas, atlasW, albedoRGBA, sImg,
@@ -162,22 +159,19 @@ public class ParticleAtlasManager {
             SpriteAtlasContent.extrudePadding(atlas, albedoRGBA, 4);
             SpriteAtlasContent.extrudePadding(atlas, normalAtlas, 4);
             SpriteAtlasContent.extrudePadding(atlas, heightAtlas, 1);
-            SpriteAtlasContent.extrudePadding(atlas, roughnessAtlas, 1);
-            SpriteAtlasContent.extrudePadding(atlas, metallicAtlas, 1);
+            SpriteAtlasContent.extrudePadding(atlas, roughnessMetallicAtlas, 2);
             SpriteAtlasContent.extrudePadding(atlas, emissiveAtlas, 4);
             KavoraTexture albedoTex = uploadTexture("albedo",
                     albedoRGBA, atlasW, atlasH, TextureFormat.RGBA8_UNORM, TexturePurpose.COLOR);
 
             KavoraTexture normalTex = hasAnyNormal
-                    ? uploadTexture("normal", normalAtlas, atlasW, atlasH,
-                            TextureFormat.RGBA8_UNORM, TexturePurpose.NORMAL_DX) : null;
+                    ? registerTexture("normal", AtlasBlockCompression.create(
+                            normalAtlas, atlasW, atlasH, AtlasBlockCompression.Encoding.NORMAL)) : null;
             KavoraTexture heightTex = hasAnyHeight
                     ? uploadTexture("height", heightAtlas, atlasW, atlasH,
                             TextureFormat.R8_UNORM, TexturePurpose.HEIGHTMAP) : null;
-            KavoraTexture roughnessTex = uploadTexture("roughness",
-                    roughnessAtlas, atlasW, atlasH, TextureFormat.R8_UNORM, TexturePurpose.DATA);
-            KavoraTexture metallicTex = uploadTexture("metallic",
-                    metallicAtlas, atlasW, atlasH, TextureFormat.R8_UNORM, TexturePurpose.DATA);
+            KavoraTexture roughnessMetallicTex = registerTexture("roughness_metallic", AtlasBlockCompression.create(
+                    roughnessMetallicAtlas, atlasW, atlasH, AtlasBlockCompression.Encoding.ROUGHNESS_METALLIC));
             KavoraTexture emissiveTex = hasAnyEmissive
                     ? uploadTexture("emissive", emissiveAtlas, atlasW, atlasH,
                             TextureFormat.RGBA8_UNORM, TexturePurpose.COLOR) : null;
@@ -189,7 +183,7 @@ public class ParticleAtlasManager {
             }
 
             material = buildOpaqueMaterial(albedoTex, normalTex, heightTex,
-                    roughnessTex, metallicTex, emissiveTex);
+                    roughnessMetallicTex, emissiveTex);
 
             if (material == null) {
                 LOGGER.error("Failed to create particle material(s)");
@@ -213,15 +207,14 @@ public class ParticleAtlasManager {
     }
 
     private KavoraMaterial buildOpaqueMaterial(KavoraTexture albedo, KavoraTexture normal,
-                                              KavoraTexture height, KavoraTexture roughness,
-                                              KavoraTexture metallic, KavoraTexture emissive) {
+                                              KavoraTexture height, KavoraTexture roughnessMetallic,
+                                              KavoraTexture emissive) {
         MaterialInfoOpaqueEXT.Builder ob = MaterialInfoOpaqueEXT.builder()
                 .albedoConstant(1f, 1f, 1f)
                 .roughnessConstant(1f)
                 .metallicConstant(0f)
                 .useDrawCallAlphaState(true);
-        if (roughness != null) ob.roughnessTexture(roughness.getHandle());
-        if (metallic != null)  ob.metallicTexture(metallic.getHandle());
+        if (roughnessMetallic != null) ob.roughnessTexture(roughnessMetallic.getHandle());
         if (height != null)    ob.heightTexture(height.getHandle()).displaceIn(0.02f);
 
         MaterialInfo.Builder mb = MaterialInfo.builder()
@@ -239,8 +232,11 @@ public class ParticleAtlasManager {
     private KavoraTexture uploadTexture(String name, byte[] data, int w, int h, int fmt, int purpose) {
         ByteBuffer buf = DirectBufferPool.acquire(data.length);
         buf.put(data).flip();
+        return registerTexture(name, new KavoraTexture(w, h, fmt, purpose, buf, true));
+    }
+
+    private KavoraTexture registerTexture(String name, KavoraTexture tex) {
         try {
-            KavoraTexture tex = new KavoraTexture(w, h, fmt, purpose, buf, true);
             // The texture owns the buffer from here: KavoraAssetBase disposes it after a
             // successful create and on the create failure path alike, so releasing it
             // here as well would release it twice.

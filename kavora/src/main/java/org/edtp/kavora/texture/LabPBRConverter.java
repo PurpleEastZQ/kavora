@@ -80,21 +80,20 @@ public final class LabPBRConverter {
     }
 
     /** Blits roughness R8 from _s red channel (perceptual smoothness -> perceptual roughness). */
-    public static void blitRoughness(byte[] dst, int atlasW, NativeImage s, int ox, int oy, int w, int h) {
+    public static void blitRoughnessMetallic(byte[] dst, int atlasW, NativeImage s, int ox, int oy, int w, int h) {
         for (int y = 0; y < h; y++)
             for (int x = 0; x < w; x++) {
                 int abgr = NativeImagePixels.abgr(s, x % s.getWidth(), y % s.getHeight());
-                dst[(oy + y) * atlasW + (ox + x)] = (byte) smoothnessToRoughness(abgr & 0xFF);
+                int pixel = 2 * ((oy + y) * atlasW + ox + x);
+                dst[pixel] = (byte) smoothnessToRoughness(abgr & 0xFF);
+                dst[pixel + 1] = (byte) f0ToMetallic((abgr >> 8) & 0xFF);
             }
     }
 
-    /** Blits metallic R8 from _s green channel. */
-    public static void blitMetallic(byte[] dst, int atlasW, NativeImage s, int ox, int oy, int w, int h) {
-        for (int y = 0; y < h; y++)
-            for (int x = 0; x < w; x++) {
-                int abgr = NativeImagePixels.abgr(s, x % s.getWidth(), y % s.getHeight());
-                dst[(oy + y) * atlasW + (ox + x)] = (byte) f0ToMetallic((abgr >> 8) & 0xFF);
-            }
+    public static byte[] createRoughnessMetallic(int pixels) {
+        byte[] result = new byte[pixels * 2];
+        for (int i = 0; i < result.length; i += 2) result[i] = (byte) 180;
+        return result;
     }
 
     /**

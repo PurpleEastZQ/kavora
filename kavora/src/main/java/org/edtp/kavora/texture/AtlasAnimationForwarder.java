@@ -150,13 +150,12 @@ public final class AtlasAnimationForwarder {
      * @param api            the Remix API handle
      * @param albedoHandle   handle of the albedo atlas texture (required)
      * @param emissiveHandle handle of the emissive atlas, or 0 if none exists
-     * @param roughnessHandle handle of the roughness atlas, or 0 if none exists
-     * @param metallicHandle handle of the metallic atlas, or 0 if none exists
+     * @param roughnessMetallicHandle handle of the packed PBR atlas, or 0 if none exists
      * @param sssHandle      handle of the SSS atlas, or 0 if none exists
      * @param lava           dimension-dependent emission for the shared atlas
      */
     static void flush(RemixAPI api, long albedoHandle, long emissiveHandle,
-                      long roughnessHandle, long metallicHandle, long sssHandle, LavaEmission lava) {
+                      long roughnessMetallicHandle, long sssHandle, LavaEmission lava) {
         int count = pendingPatches.size();
         if (count == 0 && (emissiveHandle == 0 || !lava.hasDirtyRegions())) {
             return;
@@ -166,8 +165,7 @@ public final class AtlasAnimationForwarder {
 
         try {
             TexturePatch[] albedoPatches = new TexturePatch[count];
-            List<TexturePatch> roughnessPatches = new ArrayList<>();
-            List<TexturePatch> metallicPatches = new ArrayList<>();
+            List<TexturePatch> roughnessMetallicPatches = new ArrayList<>();
             List<TexturePatch> emissivePatches = new ArrayList<>();
             List<TexturePatch> sssPatches = new ArrayList<>();
 
@@ -177,10 +175,8 @@ public final class AtlasAnimationForwarder {
                     (labPBRMap != null) ? labPBRMap.get(p.id.toString()) : null;
 
                 TexturePatch albedo = allocatePatch(p, TextureFormat.RGBA8_UNORM, ownedBuffers);
-                TexturePatch roughness = pbr != null && pbr.animatedRoughness && roughnessHandle != 0
-                        ? allocatePatch(p, TextureFormat.R8_UNORM, ownedBuffers) : null;
-                TexturePatch metallic = pbr != null && pbr.animatedMetallic && metallicHandle != 0
-                        ? allocatePatch(p, TextureFormat.R8_UNORM, ownedBuffers) : null;
+                TexturePatch roughnessMetallic = pbr != null && (pbr.animatedRoughness || pbr.animatedMetallic)
+                        && roughnessMetallicHandle != 0 ? allocatePatch(p, TextureFormat.RG8_UNORM, ownedBuffers) : null;
                 TexturePatch thickness = pbr != null && pbr.hasSss && pbr.animatedSss && sssHandle != 0
                         ? allocatePatch(p, TextureFormat.R8_UNORM, ownedBuffers) : null;
                 boolean authoredEmission = pbr != null && pbr.hasPerPixelEmissive;
@@ -190,10 +186,9 @@ public final class AtlasAnimationForwarder {
                 FrameSampling sampling = p.sampling;
                 AnimatedTexturePatches.compose(p.ownedPixels, p.rowPitch, p.width, p.height, pbr,
                         sampling.current.x, sampling.current.y, sampling.next.x, sampling.next.y, sampling.nextBlend,
-                        mask, p.paddingX, p.paddingY, albedo, emissive, roughness, metallic, thickness);
+                        mask, p.paddingX, p.paddingY, albedo, emissive, roughnessMetallic, thickness);
                 albedoPatches[i] = albedo;
-                if (roughness != null) roughnessPatches.add(roughness);
-                if (metallic != null) metallicPatches.add(metallic);
+                if (roughnessMetallic != null) roughnessMetallicPatches.add(roughnessMetallic);
                 if (thickness != null) sssPatches.add(thickness);
                 if (emissive != null) {
                     lava.applyAnimation(p.id, emissive);
@@ -203,12 +198,9 @@ public final class AtlasAnimationForwarder {
 
             if (emissiveHandle != 0) lava.appendDirtyPatches(emissivePatches, ownedBuffers);
 
-            // One batch per frame: the runtime handles each entry's texture
-            // independently, so all five channels travel in a single call.
-            List<TextureBatchEntry> entries = new ArrayList<>(5);
+            List<TextureBatchEntry> entries = new ArrayList<>(4);
             addBatchEntry(entries, albedoHandle, albedoPatches);
-            addBatchEntry(entries, roughnessHandle, roughnessPatches);
-            addBatchEntry(entries, metallicHandle, metallicPatches);
+            addBatchEntry(entries, roughnessMetallicHandle, roughnessMetallicPatches);
             addBatchEntry(entries, emissiveHandle, emissivePatches);
             addBatchEntry(entries, sssHandle, sssPatches);
 
@@ -229,7 +221,7 @@ public final class AtlasAnimationForwarder {
 
     private static TexturePatch allocatePatch(PatchRecord p, int format, List<ByteBuffer> ownedBuffers) {
         TexturePatch patch = new TexturePatch();
-        int channels = format == TextureFormat.R8_UNORM ? 1 : 4;
+        int channels = Math.toIntExact(TextureFormat.mipByteSize(1, 1, format));
         patch.dstX = p.dstX - p.paddingX;
         patch.dstY = p.dstY - p.paddingY;
         patch.width = p.width + p.paddingX * 2;

@@ -422,6 +422,9 @@ extern "C" {
     REMIXAPI_TEXTURE_FORMAT_RGBA16_SFLOAT  = 6,  // 8 bytes/pixel (HDR half-float)
     REMIXAPI_TEXTURE_FORMAT_RGBA32_SFLOAT  = 7,  // 16 bytes/pixel (HDR full-float)
     REMIXAPI_TEXTURE_FORMAT_R32_SFLOAT     = 8,  // 4 bytes/pixel (single-channel float)
+    REMIXAPI_TEXTURE_FORMAT_BC3_UNORM     = 9,  // 16 bytes per 4x4 block
+    REMIXAPI_TEXTURE_FORMAT_BC4_UNORM     = 10, // 8 bytes per 4x4 block
+    REMIXAPI_TEXTURE_FORMAT_BC5_UNORM     = 11, // 16 bytes per 4x4 block
   } remixapi_TextureFormat;
 
   // Describes how the texture will be used, affecting mip generation, encoding conversion,
@@ -440,6 +443,8 @@ extern "C" {
     REMIXAPI_TEXTURE_PURPOSE_NORMAL_OTH  = 4,
     // Height/displacement map: mip levels store max values for hierarchical POM raymarching
     REMIXAPI_TEXTURE_PURPOSE_HEIGHTMAP   = 5,
+    // Roughness in R and metallic in G, bound as the opaque roughness texture.
+    REMIXAPI_TEXTURE_PURPOSE_ROUGHNESS_METALLIC = 6,
   } remixapi_TexturePurpose;
 
   typedef struct remixapi_TextureFromMemoryInfo {
@@ -455,6 +460,8 @@ extern "C" {
 
   // Packed authored mip levels, beginning at pixelData. Dimensions halve to at least 1.
   // No mip filtering is performed. Raw normal inputs (purpose 2/3) are unsupported.
+  // BC formats require this extension and TextureImmutableEXT. Each mip uses
+  // whole 4x4 blocks, including partial edge blocks and mips smaller than 4x4.
   typedef struct remixapi_TextureMipChainEXT {
     remixapi_StructType sType;
     void* pNext;

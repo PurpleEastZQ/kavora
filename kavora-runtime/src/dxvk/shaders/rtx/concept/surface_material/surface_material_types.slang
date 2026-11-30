@@ -115,6 +115,11 @@ public struct OpaqueSurfaceMaterial
   }
 
   [ForceInline]
+  public bool hasPackedRoughnessMetallic() {
+    return (flags & OPAQUE_SURFACE_MATERIAL_FLAG_PACKED_ROUGHNESS_METALLIC) != 0;
+  }
+
+  [ForceInline]
   public uint packedGlintMode()
   {
     return flags & OPAQUE_SURFACE_MATERIAL_GLINT_MODE_MASK;

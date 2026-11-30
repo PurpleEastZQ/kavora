@@ -101,10 +101,11 @@ namespace dxvk {
 
     // True vidmem texture-ref
     //  uniqueKey can be used to link this TextureRef to another TextureRef (e.g. HOST promoted TextureRef's)
-    explicit TextureRef(Rc<DxvkImageView> image, size_t uniqueKey = kInvalidTextureKey)
+    explicit TextureRef(Rc<DxvkImageView> image, size_t uniqueKey = kInvalidTextureKey, bool packedRoughnessMetallic = false)
       : m_imageView{ std::move(image) }
       , m_managedTexture{ nullptr }
-      , m_uniqueKey{ handleOrUniqueKey(uniqueKey, m_imageView->handle()) } { }
+      , m_uniqueKey{ handleOrUniqueKey(uniqueKey, m_imageView->handle()) }
+      , m_packedRoughnessMetallic{ packedRoughnessMetallic } { }
 
     // Promised reference to a future texture
     explicit TextureRef(const Rc<ManagedTexture>& managedTexture)
@@ -114,6 +115,10 @@ namespace dxvk {
       
     bool isImageEmpty() const {
       return getImageView() == nullptr;
+    }
+
+    bool isPackedRoughnessMetallic() const {
+      return m_packedRoughnessMetallic;
     }
 
     DxvkImageView* getImageView() const {
@@ -180,6 +185,7 @@ namespace dxvk {
     Rc<ManagedTexture> m_managedTexture;
 
     size_t m_uniqueKey = kInvalidTextureKey;
+    bool m_packedRoughnessMetallic = false;
   };
 
   struct TextureUtils {
