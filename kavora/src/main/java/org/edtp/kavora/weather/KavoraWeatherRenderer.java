@@ -49,9 +49,12 @@ public final class KavoraWeatherRenderer {
         var level = client.gameRenderer.gameRenderState().levelRenderState;
         var weather = level.weatherRenderState;
         if (weather.rainColumns.isEmpty() && weather.snowColumns.isEmpty()) return;
-        GpuTextureView finalColor = interop.colorTexture();
+        boolean hasRain = !weather.rainColumns.isEmpty();
+        GpuTextureView finalColor = hasRain ? interop.colorTexture() : null;
         GpuTextureView depth = interop.depthTexture();
-        if (finalColor == null || depth == null) throw new IllegalStateException("Remix precipitation requires color and depth textures");
+        if (depth == null || (hasRain && finalColor == null)) {
+            throw new IllegalStateException("Remix precipitation is missing an input texture");
+        }
         var target = client.gameRenderer.mainRenderTarget().getColorTextureView();
         ensurePipelines(target.texture().getFormat());
         modelView.get(0, matrices);
@@ -61,7 +64,7 @@ public final class KavoraWeatherRenderer {
         var encoder = RenderSystem.getDevice().createCommandEncoder();
         var uniform = encoder.transientMemory().uploadGpu(matrices, 16, GpuBuffer.USAGE_UNIFORM);
         draw(weather.rainColumns, true, weather.radius, weather.intensity, target, finalColor, depth, uniform);
-        draw(weather.snowColumns, false, weather.radius, weather.intensity, target, finalColor, depth, uniform);
+        draw(weather.snowColumns, false, weather.radius, weather.intensity, target, null, depth, uniform);
     }
 
     private void draw(List<WeatherEffectRenderer.ColumnInstance> columns, boolean rain, int radius,
@@ -85,7 +88,7 @@ public final class KavoraWeatherRenderer {
                     pass.setPipeline(rain ? rainPipeline : snowPipeline);
                     pass.setUniform("WeatherMatrices", uniform);
                     pass.setUniform("Sampler0", texture.getTextureView(), texture.getSampler());
-                    pass.setUniform("Sampler1", finalColor, texture.getSampler());
+                    if (rain) pass.setUniform("Sampler1", finalColor, texture.getSampler());
                     pass.setUniform("RemixDepth", depth, texture.getSampler());
                     pass.setUniform("Lightmap", client.gameRenderer.levelLightmap(), texture.getSampler());
                     pass.setVertexBuffer(0, vertices);
@@ -109,14 +112,14 @@ public final class KavoraWeatherRenderer {
     private static CompiledRenderPipeline compile(boolean rain, GpuFormat format) {
         Identifier location = Identifier.fromNamespaceAndPath("kavora", rain ? "rain_refraction" : "snow_composite");
         var layout = BindGroupLayout.builder().withUniform("WeatherMatrices", UniformType.UNIFORM_BUFFER)
-                .withUniform("Sampler0", UniformType.COMBINED_IMAGE_SAMPLER)
-                .withUniform("Sampler1", UniformType.COMBINED_IMAGE_SAMPLER)
-                .withUniform("RemixDepth", UniformType.COMBINED_IMAGE_SAMPLER)
-                .withUniform("Lightmap", UniformType.COMBINED_IMAGE_SAMPLER).build();
+                .withUniform("Sampler0", UniformType.COMBINED_IMAGE_SAMPLER);
+        if (rain) layout.withUniform("Sampler1", UniformType.COMBINED_IMAGE_SAMPLER);
+        layout.withUniform("RemixDepth", UniformType.COMBINED_IMAGE_SAMPLER)
+                .withUniform("Lightmap", UniformType.COMBINED_IMAGE_SAMPLER);
         var blend = rain ? Optional.<BlendFunction>empty() : Optional.of(BlendFunction.TRANSLUCENT);
         var colorTarget = new ColorTargetState(blend, format, ColorTargetState.DEFAULT.writeMask());
         var pipeline = RenderPipeline.builder().withLocation(location).withVertexShader(location).withFragmentShader(location)
-                .withBindGroupLayout(layout).withVertexBinding(0, DefaultVertexFormat.PARTICLE)
+                .withBindGroupLayout(layout.build()).withVertexBinding(0, DefaultVertexFormat.PARTICLE)
                 .withPrimitiveTopology(PrimitiveTopology.QUADS).withCull(false)
                 .withColorTargetState(colorTarget)
                 .withDepthStencilState(Optional.empty()).build();
