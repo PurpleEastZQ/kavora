@@ -186,7 +186,7 @@ TranslucentLobeSampling translucentLobeSampling(RaytraceArgs args)
   };
 }
 
-void polymorphicSurfaceMaterialInteractionCalcSample(
+void polymorphicSurfaceMaterialInteractionCalcSample<DiffuseDirections : IOpaqueDiffuseDirectionSampler>(
   PolymorphicSurfaceMaterialInteraction polymorphicSurfaceMaterialInteraction,
   inout RNG randomState,
   MinimalRayInteraction minimalRayInteraction,
@@ -218,11 +218,11 @@ void polymorphicSurfaceMaterialInteractionCalcSample(
   case uint(surfaceMaterialTypeOpaque):
     const OpaqueSurfaceMaterialInteraction opaqueSurfaceMaterialInteraction = opaqueSurfaceMaterialInteractionCreate(polymorphicSurfaceMaterialInteraction);
 
-    opaqueSurfaceMaterialInteractionCalcSample(
+    opaqueSurfaceMaterialInteractionCalcSample<DiffuseDirections>(
       opaqueSurfaceMaterialInteraction, opaqueLobeSampling(cb), lobeRandom, randomState,
       tangentToWorldSpaceQuaternion, minimalRayInteraction.viewDirection,
       surfaceMaterialInteractionSample, surfaceMaterialInteractionLobeSample,
-      insideMedium, penetrateSurface);
+      insideMedium, penetrateSurface, isPrimaryIndirectSample);
 
     break;
   case uint(surfaceMaterialTypeTranslucent):

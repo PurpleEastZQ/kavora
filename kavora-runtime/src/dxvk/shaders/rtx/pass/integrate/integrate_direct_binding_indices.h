@@ -81,6 +81,8 @@
 #define INTEGRATE_DIRECT_BINDING_INDIRECT_THROUGHPUT_CONE_RADIUS_OUTPUT             99
 
 #define INTEGRATE_DIRECT_BINDING_NEE_CACHE_SAMPLE                                   100
+#define INTEGRATE_DIRECT_BINDING_SKY_CDF                                            101
+#define INTEGRATE_DIRECT_BINDING_SKY_SAMPLES                                        102
 
 // Aliased Inputs/Outputs
 

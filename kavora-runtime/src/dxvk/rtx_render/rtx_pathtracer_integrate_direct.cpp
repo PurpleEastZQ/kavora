@@ -30,6 +30,7 @@
 
 #include "dxvk_scoped_annotation.h"
 #include "rtx_context.h"
+#include "rtx_global_volumetrics.h"
 #include "rtx_options.h"
 #include "rtx_sparse_rendering.h"
 #include "rtx_opacity_micromap_manager.h"
@@ -47,6 +48,8 @@ namespace dxvk {
 
         SAMPLERCUBE(INTEGRATE_DIRECT_BINDING_SKYPROBE)
         SAMPLER(INTEGRATE_DIRECT_BINDING_LINEAR_WRAP_SAMPLER)
+        TEXTURE2D(INTEGRATE_DIRECT_BINDING_SKY_CDF)
+        TEXTURE2D(INTEGRATE_DIRECT_BINDING_SKY_SAMPLES)
 
         TEXTURE2D(INTEGRATE_DIRECT_BINDING_SHARED_INTEGRATION_SURFACE_PDF_INPUT)
         TEXTURE2D(INTEGRATE_DIRECT_BINDING_SHARED_MATERIAL_DATA0_INPUT)
@@ -133,6 +136,9 @@ namespace dxvk {
     Rc<DxvkSampler> linearSampler = ctx->getResourceManager().getSampler(VK_FILTER_LINEAR, VK_SAMPLER_MIPMAP_MODE_NEAREST, VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE);
 
     ctx->bindResourceView(INTEGRATE_DIRECT_BINDING_SKYPROBE, ctx->getResourceManager().getSkyProbe(ctx).view, nullptr);
+    const auto& sky = ctx->getDevice()->getCommon()->metaGlobalVolumetrics();
+    ctx->bindResourceView(INTEGRATE_DIRECT_BINDING_SKY_CDF, sky.getSkyLuminanceCdf(), nullptr);
+    ctx->bindResourceView(INTEGRATE_DIRECT_BINDING_SKY_SAMPLES, sky.getSkySamples(), nullptr);
     ctx->bindResourceSampler(INTEGRATE_DIRECT_BINDING_SKYPROBE, linearSampler);
     ctx->bindResourceSampler(INTEGRATE_DIRECT_BINDING_LINEAR_WRAP_SAMPLER,
       ctx->getResourceManager().getSampler(VK_FILTER_LINEAR, VK_SAMPLER_MIPMAP_MODE_NEAREST,

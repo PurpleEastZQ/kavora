@@ -21,6 +21,8 @@
 */
 #pragma once
 
+#include "rtx/pass/integrate/surface_sky_directions.slangh"
+
 #include "rtx/algorithm/path_state.slangh"
 #include "rtx/utility/noise.slangh"
 #include "rtx/utility/color.slangh"
@@ -350,7 +352,7 @@ void sampleIndirectRayForFirstBounce(
   // a role in setting the continuation flag there, whereas here it just modifies the throughput. This is because russian roulette may
   // not be throughput based or may clamp the minimum probability like it does here in the direct integrator, so care must be taken to
   // not have this dispatch rays on otherwise invalid direction samples.
-  sampledRay = sampleDirection(randomState, mediumState, throughput,
+  sampledRay = sampleDirection<SkyDiffuseDirections>(randomState, mediumState, throughput,
                                primaryRay, primaryMinimalRayInteraction, primaryMinimalSurfaceInteraction,
                                primaryPolymorphicSurfaceMaterialInteraction,
                                firstRayPathSampledLobe, firstSampledLobePdf, firstSampledSolidAnglePdf,
@@ -431,7 +433,17 @@ void sampleAndStoreIndirectRayPathSample(
   if (polymorphicSurfaceMaterialInteractionGetTypeHelper(primaryPolymorphicSurfaceMaterialInteraction) == surfaceMaterialTypeOpaque)
   {
     const OpaqueSurfaceMaterialInteraction opaqueSurfaceMaterialInteraction = opaqueSurfaceMaterialInteractionCreate(primaryPolymorphicSurfaceMaterialInteraction);
-    totalPdf = NEECacheUtils.calculateBSDFSampleTotalPDF(opaqueSurfaceMaterialInteraction, primaryMinimalRayInteraction.viewDirection, sampledRay.direction, firstSampledSolidAnglePdf, firstSampledLobeIsSpecular);
+    float diffuseProposalPdf = 0.0f;
+    if (firstSampledLobeIsSpecular && firstSampledSolidAnglePdf > 0.0f)
+    {
+      const float cosinePdf = opaqueSurfaceMaterialInteractionCalcDiffuseReflectionSolidAnglePdf(
+        opaqueSurfaceMaterialInteraction, primaryMinimalRayInteraction.viewDirection, sampledRay.direction);
+      diffuseProposalPdf = SkyDiffuseDirections::diffusePdf(sampledRay.direction,
+        opaqueSurfaceMaterialInteraction.shadingNormal, cosinePdf);
+    }
+    totalPdf = NEECacheUtils.calculateBSDFSampleTotalPDF(opaqueSurfaceMaterialInteraction,
+      primaryMinimalRayInteraction.viewDirection, sampledRay.direction, firstSampledSolidAnglePdf,
+      diffuseProposalPdf, firstSampledLobeIsSpecular);
   }
   
   NeeCacheThreadTask[compactedCoordinate] = asuint(vec2(totalPdf, 0));
@@ -506,7 +518,7 @@ void integrateDirectPath(
       risLightSampleValid = sampleLightRIS(
         randomState,
         primarySurfaceInteraction, opaqueSurfaceMaterialInteraction, primaryMinimalRayInteraction.viewDirection,
-        lightSample, inverseSelectionPdf, lightIdx);
+        lightSample, inverseSelectionPdf, lightIdx, true);
     }
 
     const bool isDiffusionProfileSss = (cb.sssArgs.enableDiffusionProfile && isSubsurfaceDiffusionProfileMaterial(opaqueSurfaceMaterialInteraction));

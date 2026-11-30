@@ -195,7 +195,7 @@ bool sampleLightAdvancedRIS(
   MinimalSurfaceInteraction surfaceInteraction,
   OpaqueSurfaceMaterialInteraction opaqueSurfaceMaterialInteraction,
   vec3 viewDirection,
-  inout LightSample lightSample, inout float inverseSelectionPdf, inout uint16_t outLightIndex)
+  inout LightSample lightSample, inout float inverseSelectionPdf, inout uint16_t outLightIndex, bool primarySurface)
 {
   if (cb.risTotalSampleCount == 0) {
     return false;
@@ -207,6 +207,10 @@ bool sampleLightAdvancedRIS(
 
   RAB_RandomSamplerState rtxdiRNG = RAB_InitRandomSampler(randomState.pixelIdx, cb.frameIdx, 3);
   float2 sampleCoordinates = float2(RAB_GetNextRandom(rtxdiRNG), RAB_GetNextRandom(rtxdiRNG));
+  if (primarySurface)
+  {
+    sampleCoordinates = sampleSobol2D(randomState, DirectionSampleStream::AreaLight);
+  }
 
   [unroll]
   for (uint lightType = 0; lightType < lightTypeCount; ++lightType)
@@ -317,14 +321,14 @@ bool sampleLightRIS(
   MinimalSurfaceInteraction surfaceInteraction,
   OpaqueSurfaceMaterialInteraction opaqueSurfaceMaterialInteraction,
   vec3 viewDirection,
-  inout LightSample lightSample, inout float inverseSelectionPdf, inout uint16_t lightIndex)
+  inout LightSample lightSample, inout float inverseSelectionPdf, inout uint16_t lightIndex, bool primarySurface = false)
 {
   switch(kSurfaceRISType)
   {
   case 0:
     return sampleLightBasicRIS(randomState, surfaceInteraction, opaqueSurfaceMaterialInteraction, lightSample, inverseSelectionPdf);
   case 1:    
-    return sampleLightAdvancedRIS(randomState, surfaceInteraction, opaqueSurfaceMaterialInteraction, viewDirection, lightSample, inverseSelectionPdf, lightIndex);
+    return sampleLightAdvancedRIS(randomState, surfaceInteraction, opaqueSurfaceMaterialInteraction, viewDirection, lightSample, inverseSelectionPdf, lightIndex, primarySurface);
   case 2:
     return sampleLightNaive(randomState, surfaceInteraction, lightSample, inverseSelectionPdf, lightIndex);
   default:

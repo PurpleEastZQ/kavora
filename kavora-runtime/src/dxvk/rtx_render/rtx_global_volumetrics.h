@@ -341,6 +341,8 @@ namespace dxvk {
     Rc<DxvkImageView> getCloudSky() const { return m_cloudSky.view; }
     Rc<DxvkImageView> getCloudShadow() const { return m_cloudShadow.view; }
     Rc<DxvkImageView> getAirShadowDepth() const { return m_airShadowDepth.view; }
+    Rc<DxvkImageView> getSkyLuminanceCdf() const { return m_volumeSkyCdf.view; }
+    Rc<DxvkImageView> getSkySamples() const { return m_volumeSkySamples.view; }
     
     const Resources::Resource& getCurrentVolumeReservoirs() const { return m_volumeReservoirs[0]; }
     const Resources::Resource& getPreviousVolumeReservoirs() const { return m_volumeReservoirs[1]; }

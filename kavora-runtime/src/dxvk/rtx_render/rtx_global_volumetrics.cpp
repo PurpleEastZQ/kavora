@@ -1054,7 +1054,7 @@ namespace dxvk {
         { CLOUD_SKY_RESOLUTION * 2, CLOUD_SKY_RESOLUTION, 1 }, VK_FORMAT_R32_SFLOAT,
         1, VK_IMAGE_TYPE_2D, VK_IMAGE_VIEW_TYPE_2D);
       m_volumeSkySamples = Resources::createImageResource(resourceContext, "Weighted volume sky samples",
-        { VOLUME_SKY_SAMPLE_COUNT, 2, 1 }, VK_FORMAT_R32G32B32A32_SFLOAT,
+        { VOLUME_SKY_SAMPLE_COUNT, VOLUME_SKY_MARGINAL_ROW + 1, 1 }, VK_FORMAT_R32G32B32A32_SFLOAT,
         1, VK_IMAGE_TYPE_2D, VK_IMAGE_VIEW_TYPE_2D);
     }
     auto& resources = ctx->getResourceManager();

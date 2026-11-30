@@ -78,9 +78,10 @@ public SurfaceMaterialInteractionLobeInformation opaqueSurfaceMaterialInteractio
 }
 
 [ForceInline]
-public SurfaceMaterialInteractionSample opaqueSurfaceMaterialInteractionCalcDiffuseReflectionSample(
+public SurfaceMaterialInteractionSample opaqueSurfaceMaterialInteractionEvalDiffuseSample(
   OpaqueSurfaceMaterialInteraction opaqueSurfaceMaterialInteraction,
-  vec2 u,
+  vec3 inputDirection,
+  float solidAnglePdf,
   vec4 tangentToWorldSpaceQuaternion,
   vec3 viewDirection)
 {
@@ -89,11 +90,6 @@ public SurfaceMaterialInteractionSample opaqueSurfaceMaterialInteractionCalcDiff
   // Set up relevant input vectors in tangent space
 
   const vec3 outputDirection = quaternionTransformVector(worldToTangentSpaceQuaternion, viewDirection);
-
-  // Sample a new input direction based on a cosine weighted hemisphere
-
-  float cosineHemisphereSolidAnglePdf;
-  const vec3 inputDirection = calcCosineHemisphereDirectionSample(u, cosineHemisphereSolidAnglePdf);
 
   // Todo: Sanity check if inputDirection is facing the wrong direction (Into the surface), currently this does not have much
   // effect and getting the triangle normal here requires a fairly high memory bandwidth cost, so for now it is not done
@@ -119,7 +115,7 @@ public SurfaceMaterialInteractionSample opaqueSurfaceMaterialInteractionCalcDiff
   // Note: < used rather than <= as parallel vectors to the triangle normal can be considered in the hemisphere without colliding
   // with the triangle. Convention can vary but in this case cosine sampling can produce parallel directions like this at times
   // so it's better to not reject those samples.
-  if (normalDotOutputDirection < 0.0f || normalDotInputDirection < 0.0f)
+  if (normalDotOutputDirection < 0.0f || normalDotInputDirection < 0.0f || solidAnglePdf <= 0.0f)
   {
     SurfaceMaterialInteractionSample materialSample;
 
@@ -144,7 +140,7 @@ public SurfaceMaterialInteractionSample opaqueSurfaceMaterialInteractionCalcDiff
       inputDirectionDotOutputDirection, normalDotInputDirection,
       normalDotOutputDirection, normalDotMicrofacetNormal) * lambertTransmissionWeight;
   const vec3 throughput =
-    saferPositiveDivide(weight, vec3(cosineHemisphereSolidAnglePdf), materialEpsilon, materialMaximum) *
+    saferPositiveDivide(weight, vec3(solidAnglePdf), materialEpsilon, materialMaximum) *
     normalDotInputDirection;
 
   // Return the material sample
@@ -153,7 +149,7 @@ public SurfaceMaterialInteractionSample opaqueSurfaceMaterialInteractionCalcDiff
 
   materialSample.inputDirection = quaternionTransformVector(tangentToWorldSpaceQuaternion, inputDirection);
   materialSample.throughput = throughput;
-  materialSample.solidAnglePdf = cosineHemisphereSolidAnglePdf;
+  materialSample.solidAnglePdf = solidAnglePdf;
 
   return materialSample;
 }

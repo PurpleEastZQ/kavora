@@ -912,7 +912,21 @@ static const bool kOpaqueThinFilm = true;
 static const bool kOpaqueThinFilm = false;
 #endif
 
-void opaqueSurfaceMaterialInteractionCalcSample(
+interface IOpaqueDiffuseDirectionSampler
+{
+  static vec3 sample(vec2 u, vec4 tangentToWorld, out float pdf);
+}
+
+struct CosineDiffuseDirections : IOpaqueDiffuseDirectionSampler
+{
+  static vec3 sample(vec2 u, vec4 tangentToWorld, out float pdf)
+  {
+    pdf = 0.0f;
+    return calcCosineHemisphereDirectionSample(u, pdf);
+  }
+}
+
+void opaqueSurfaceMaterialInteractionCalcSample<DiffuseDirections : IOpaqueDiffuseDirectionSampler>(
   OpaqueSurfaceMaterialInteraction opaqueSurfaceMaterialInteraction,
   OpaqueLobeSampling lobeSampling,
   float lobeRandom,
@@ -921,7 +935,7 @@ void opaqueSurfaceMaterialInteractionCalcSample(
   vec3 viewDirection,
   inout SurfaceMaterialInteractionSample surfaceMaterialInteractionSample,
   inout SurfaceMaterialInteractionLobeSample surfaceMaterialInteractionLobeSample,
-  inout bool insideMedium, inout bool penetrateSurface)
+  inout bool insideMedium, inout bool penetrateSurface, bool firstBounce)
 {
   surfaceMaterialInteractionLobeSample = opaqueSurfaceMaterialInteractionCalcLobeSample(
     opaqueSurfaceMaterialInteraction, lobeRandom, viewDirection, lobeSampling);
@@ -930,14 +944,16 @@ void opaqueSurfaceMaterialInteractionCalcSample(
   {
   default:
   case uint(opaqueLobeTypeDiffuseReflection):
-    surfaceMaterialInteractionSample = opaqueSurfaceMaterialInteractionCalcDiffuseReflectionSample(
-      opaqueSurfaceMaterialInteraction, vec2(getNextSampleBlueNoise(randomState), getNextSampleBlueNoise(randomState)),
-      tangentToWorldSpaceQuaternion, viewDirection);
+    float pdf;
+    const vec2 u = sampleBsdfDirection(randomState, firstBounce, opaqueLobeTypeDiffuseReflection);
+    const vec3 direction = DiffuseDirections::sample(u, tangentToWorldSpaceQuaternion, pdf);
+    surfaceMaterialInteractionSample = opaqueSurfaceMaterialInteractionEvalDiffuseSample(
+      opaqueSurfaceMaterialInteraction, direction, pdf, tangentToWorldSpaceQuaternion, viewDirection);
 
     break;
   case uint(opaqueLobeTypeSpecularReflection):
     surfaceMaterialInteractionSample = opaqueSurfaceMaterialInteractionCalcSpecularReflectionSample<kOpaqueThinFilm>(
-      opaqueSurfaceMaterialInteraction, vec2(getNextSampleBlueNoise(randomState), getNextSampleBlueNoise(randomState)),
+      opaqueSurfaceMaterialInteraction, sampleBsdfDirection(randomState, firstBounce, opaqueLobeTypeSpecularReflection),
       tangentToWorldSpaceQuaternion, viewDirection);
 
     break;

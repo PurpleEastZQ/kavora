@@ -451,7 +451,9 @@ struct NEECacheUtils
     return misWeight;
   }
 
-  static float calculateBSDFSampleTotalPDF(OpaqueSurfaceMaterialInteraction opaqueSurfaceMaterialInteraction, vec3 viewDirection, vec3 sampleDirection, float firstSampledSolidAnglePdf, bool firstSampledLobeIsSpecular)
+  static float calculateBSDFSampleTotalPDF(OpaqueSurfaceMaterialInteraction opaqueSurfaceMaterialInteraction,
+    vec3 viewDirection, vec3 sampleDirection, float firstSampledSolidAnglePdf,
+    float diffuseProposalPdf, bool firstSampledLobeIsSpecular)
   {
     float diffuseReflectionProbability, specularReflectionProbability, opacityTransmissionProbability, diffuseTransmissionProbability = 0.0f;
     bool isValid = opaqueSurfaceMaterialInteractionCalcLobeProbability(
@@ -463,8 +465,7 @@ struct NEECacheUtils
     float totalPdf = 0;
     if (firstSampledLobeIsSpecular)
     {
-      float diffuseSolidAnglePdf  = opaqueSurfaceMaterialInteractionCalcDiffuseReflectionSolidAnglePdf(opaqueSurfaceMaterialInteraction, minimalRayInteraction.viewDirection, sampleDirection);
-      totalPdf = diffuseReflectionProbability * diffuseSolidAnglePdf + specularReflectionProbability * firstSampledSolidAnglePdf;
+      totalPdf = diffuseReflectionProbability * diffuseProposalPdf + specularReflectionProbability * firstSampledSolidAnglePdf;
     }
     else
     {

@@ -32,6 +32,12 @@ SamplerCube<float3> SkyProbe;
 [[vk::binding(INTEGRATE_DIRECT_BINDING_LINEAR_WRAP_SAMPLER)]]
 SamplerState LinearWrapSampler;
 
+[[vk::binding(INTEGRATE_DIRECT_BINDING_SKY_CDF)]]
+Texture2D<float> SkyLuminanceCdf;
+
+[[vk::binding(INTEGRATE_DIRECT_BINDING_SKY_SAMPLES)]]
+Texture2D<float4> SkySampleBank;
+
 [[vk::binding(INTEGRATE_DIRECT_BINDING_SHARED_INTEGRATION_SURFACE_PDF_INPUT)]]
 Texture2D<float> SharedIntegrationSurfacePdf;
 

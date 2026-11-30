@@ -50,6 +50,10 @@ void main(uint sample : SV_DispatchThreadID, uint lane : SV_GroupIndex)
 {
   const float rowTotal = lane < kVolumeSkyHeight ? VolumeSkyCdf[uint2(kVolumeSkyWidth - 1, lane)] : 0.0f;
   volumeSkyInclusiveScan(lane, rowTotal);
+  if (sample == lane && lane < kVolumeSkyHeight)
+  {
+    VolumeSkySamples[uint2(lane, VOLUME_SKY_MARGINAL_ROW)] = float4(VolumeSkyPrefix[lane], 0, 0, 0);
+  }
   const float total = VolumeSkyPrefix[kVolumeSkyHeight - 1];
   float3 direction = 0;
   float3 contribution = 0;

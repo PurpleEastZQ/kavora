@@ -381,7 +381,7 @@ void integratePathVertex(
 
       // Note: If this sample is invalid the throughput and solid angle pdf will be set to 0.
       vec3 sampledThroughput = vec3(1.0);
-      const Ray sampledRay = sampleDirection(
+      const Ray sampledRay = sampleDirection<CosineDiffuseDirections>(
         randomState, pathState.mediumState, sampledThroughput,
         ray, rayInteraction, surfaceInteraction,
         polymorphicSurfaceMaterialInteraction,

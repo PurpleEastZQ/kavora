@@ -1,0 +1,131 @@
+/* SPDX-License-Identifier: MIT */
+#pragma once
+
+#include "rtx/pass/volumetrics/volume_sky_sampling.h"
+import "rtx/algorithm/cloud_sky.slang";
+import "rtx/utility/quaternion.slang";
+
+// The sky luminance is a proposal only. Every sampled ray still evaluates
+// visibility, participating media and the environment through the integrator.
+struct SkyDiffuseDirections : IOpaqueDiffuseDirectionSampler
+{
+  static const uint kWidth = 2 * CLOUD_SKY_RESOLUTION;
+  static const uint kUpperRows = CLOUD_SKY_RESOLUTION / 2;
+  static const float kAngle = 3.141592653589793f / CLOUD_SKY_RESOLUTION;
+
+  static float rowPrefix(uint row)
+  {
+    return SkySampleBank[uint2(row, VOLUME_SKY_MARGINAL_ROW)].x;
+  }
+
+  static float interval<let Rows : bool>(uint index, uint row)
+  {
+    if (Rows)
+    {
+      return rowPrefix(index);
+    }
+    return SkyLuminanceCdf[uint2(index, row)];
+  }
+
+  static uint findCell<let Rows : bool>(float target, uint row)
+  {
+    uint first = 0;
+    uint last = (Rows ? kUpperRows : kWidth) - 1;
+    while (first < last)
+    {
+      const uint middle = (first + last) / 2;
+      if (interval<Rows>(middle, row) <= target)
+      {
+        first = middle + 1;
+      }
+      else
+      {
+        last = middle;
+      }
+    }
+    return first;
+  }
+
+  static float proposalWeight(vec3 normal)
+  {
+    // Prefer the sky on upward-facing materials while retaining most of the
+    // cosine samples for local transport and for partially enclosed surfaces.
+    return cb.volumeArgs.air.enable
+      ? 0.25f * saturate(2.0f * dot(normal, cb.volumeArgs.clouds.up) - 1.0f) : 0.0f;
+  }
+
+  static float cellPdf(uint2 cell, float total, vec2 cosLatitude)
+  {
+    const float end = SkyLuminanceCdf[cell];
+    const float start = cell.x > 0 ? SkyLuminanceCdf[cell - uint2(1, 0)] : 0.0f;
+    return max(end - start, 0.0f) / (total * kAngle * (cosLatitude.x - cosLatitude.y));
+  }
+
+  static float skyPdf(vec3 direction, float total)
+  {
+    const CloudArgs clouds = cb.volumeArgs.clouds;
+    if (dot(direction, clouds.up) <= 0.0f)
+    {
+      return 0.0f;
+    }
+    const vec2 uv = cloudSkyUv(clouds, direction);
+    const uint2 cell = min(uint2(fract(uv.x) * kWidth, uv.y * CLOUD_SKY_RESOLUTION),
+      uint2(kWidth - 1, kUpperRows - 1));
+    return cellPdf(cell, total, cos((float(cell.y) + vec2(0.0f, 1.0f)) * kAngle));
+  }
+
+  static float diffusePdf(vec3 direction, vec3 normal, float cosinePdf)
+  {
+    const float weight = proposalWeight(normal);
+    if (weight <= 0.0f || dot(direction, normal) <= 0.0f)
+    {
+      return cosinePdf;
+    }
+    const float total = rowPrefix(kUpperRows - 1);
+    return total > 0.0f ? lerp(cosinePdf, skyPdf(direction, total), weight) : cosinePdf;
+  }
+
+  static vec3 sample(vec2 u, vec4 tangentToWorld, out float pdf)
+  {
+    const vec3 normal = quaternionTransformVector(tangentToWorld, vec3(0.0f, 0.0f, 1.0f));
+    const float weight = proposalWeight(normal);
+    const float total = weight > 0.0f ? rowPrefix(kUpperRows - 1) : 0.0f;
+    pdf = 0.0f;
+    if (total <= 0.0f)
+    {
+      return calcCosineHemisphereDirectionSample(u, pdf);
+    }
+
+    vec3 direction;
+    float cosinePdf = 0.0f;
+    float environmentPdf;
+    if (u.x < weight)
+    {
+      const float rowTarget = min(total * (u.x / weight), asfloat(asuint(total) - 1u));
+      const uint row = findCell<true>(rowTarget, 0);
+      const float rowStart = row > 0 ? rowPrefix(row - 1) : 0.0f;
+      const float columnTotal = SkyLuminanceCdf[uint2(kWidth - 1, row)];
+      const float columnTarget = min(columnTotal * u.y, asfloat(asuint(columnTotal) - 1u));
+      const uint column = findCell<false>(columnTarget, row);
+      const float columnStart = column > 0 ? SkyLuminanceCdf[uint2(column - 1, row)] : 0.0f;
+      const float columnMass = SkyLuminanceCdf[uint2(column, row)] - columnStart;
+      const float columnFraction = saturate((columnTarget - columnStart) / columnMass);
+      const float rowFraction = saturate((rowTarget - rowStart) / (rowPrefix(row) - rowStart));
+      const vec2 cosLatitude = cos((float(row) + vec2(0.0f, 1.0f)) * kAngle);
+      const float v = acos(clamp(lerp(cosLatitude.x, cosLatitude.y, rowFraction), -1.0f, 1.0f)) *
+        (1.0f / 3.141592653589793f);
+      const float uSky = (float(column) + columnFraction) / kWidth;
+      const vec3 worldDirection = cloudSkyDirection(vec2(uSky, v), cb.volumeArgs.clouds.up);
+      direction = quaternionTransformVector(quaternionInverse(tangentToWorld), worldDirection);
+      cosinePdf = getCosineHemisphereSolidAnglePdf(max(direction.z, 0.0f));
+      environmentPdf = cellPdf(uint2(column, row), total, cosLatitude);
+    }
+    else
+    {
+      direction = calcCosineHemisphereDirectionSample(vec2((u.x - weight) / (1.0f - weight), u.y), cosinePdf);
+      environmentPdf = skyPdf(quaternionTransformVector(tangentToWorld, direction), total);
+    }
+    pdf = lerp(cosinePdf, environmentPdf, weight);
+    return direction;
+  }
+}
