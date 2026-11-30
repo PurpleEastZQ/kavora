@@ -491,6 +491,16 @@ namespace dxvk {
       }
     }
 
+    if (opacityMicromapManager) {
+      opacityMicromapManager->onFrameStart(ctx);
+      if (opacityMicromapManager->consumeNeedsBlasRebuild()) {
+        m_ommBindPending = true;
+      }
+      if (opacityMicromapManager->isActive()) {
+        opacityMicromapManager->processOmmCandidates(instanceManager, textures);
+      }
+    }
+
     // --- Full-skip fast path ---
     // If no scene changes occurred since the last build, we can reuse all cached
     // BLAS/TLAS data and skip the expensive per-instance iteration, bucket merging,
@@ -515,17 +525,6 @@ namespace dxvk {
         // Reassign surface indices (cleared by InstanceManager::resetSurfaceIndices at frame end)
         for (uint32_t i = 0; i < m_reorderedSurfaces.size(); ++i) {
           m_reorderedSurfaces[i]->setSurfaceIndex(i);
-        }
-        // OMM still needs per-frame management
-        if (opacityMicromapManager) {
-          opacityMicromapManager->onFrameStart(ctx);
-          // If OMM options changed, force a full BLAS rebuild
-          if (opacityMicromapManager->consumeNeedsBlasRebuild()) {
-            m_ommBindPending = true;
-            instanceManager.notifySceneChanged();
-          }
-          // Process deferred OMM candidates even when the scene is static
-          opacityMicromapManager->processOmmCandidates(instanceManager, textures);
         }
         // Advance the prefix-sum last-frame snapshot so temporal lookups stay current
         m_reorderedSurfacesPrimitiveIDPrefixSumLastFrame = m_reorderedSurfacesPrimitiveIDPrefixSum;
@@ -664,22 +663,6 @@ namespace dxvk {
         ") exceeds the maximum surface index (", CUSTOM_INDEX_SURFACE_MASK,
         ") representable in ", SURFACE_INDEX_BIT_COUNT, "-bit instanceCustomIndex field. "
         "Surfaces beyond the limit will alias index 0.")));
-    }
-
-    if (opacityMicromapManager) {
-      opacityMicromapManager->onFrameStart(ctx);
-      // If OMM options changed in a way that requires BLAS rebuilds (e.g. binding
-      // toggled off/on), force all buckets dirty next iteration.
-      if (opacityMicromapManager->consumeNeedsBlasRebuild()) {
-        m_ommBindPending = true;
-      }
-
-      // usesOpacityMicromap() depends on candidate processing for the current
-      // OMM generation. Run it before BLAS routing so OMM binding decisions are
-      // made with current-frame eligibility.
-      if (opacityMicromapManager->isActive()) {
-        opacityMicromapManager->processOmmCandidates(instanceManager, textures);
-      }
     }
 
     std::vector<std::unique_ptr<BlasBucket>> blasBuckets;
