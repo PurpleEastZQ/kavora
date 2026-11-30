@@ -257,6 +257,8 @@ namespace dxvk {
   OpacityMicromapManager::OpacityMicromapManager(DxvkDevice* device)
     : CommonDeviceObject(device)
     , m_memoryManager(device)
+    , m_prevResolveTransparencyThreshold(RtxOptions::resolveTransparencyThreshold())
+    , m_prevResolveOpaquenessThreshold(RtxOptions::resolveOpaquenessThreshold())
     , m_ommGeneration(s_nextOmmGeneration++) {
   }
 
@@ -270,6 +272,24 @@ namespace dxvk {
   }
 
   void OpacityMicromapManager::onDestroy() {
+  }
+
+  static bool usesVertexOpacity(const RtSurface& surface) {
+    const bool usesFirst = surface.textureAlphaArg1Source == RtTextureArgSource::VertexColor0;
+    const bool usesSecond = surface.textureAlphaArg2Source == RtTextureArgSource::VertexColor0;
+    switch (surface.textureAlphaOperation) {
+    case DxvkRtTextureOperation::SelectArg1:
+      return usesFirst;
+    case DxvkRtTextureOperation::SelectArg2:
+      return usesSecond;
+    case DxvkRtTextureOperation::Modulate:
+    case DxvkRtTextureOperation::Modulate2x:
+    case DxvkRtTextureOperation::Modulate4x:
+    case DxvkRtTextureOperation::Add:
+      return usesFirst || usesSecond;
+    default:
+      return false;
+    }
   }
 
   OmmRequest::OmmRequest(const RtInstance& _instance, const InstanceManager& instanceManager, uint32_t _quadSliceIndex)
@@ -290,14 +310,21 @@ namespace dxvk {
       hashSourceData.textureAlphaOperation = instance.surface.textureAlphaOperation;
       hashSourceData.tFactorAlpha = instance.surface.tFactor >> 24;
       hashSourceData.textureTransform = instance.surface.textureTransform;
+      hashSourceData.samplerIndex = instance.getSamplerIndex();
+      if (instance.getMaterialType() == MaterialDataType::RayPortal) {
+        hashSourceData.secondarySamplerIndex = instance.getSecondarySamplerIndex();
+      }
     }
 
+    const bool bakeVertexOpacity = instance.isOpaque() && usesVertexOpacity(instance.surface);
     if (isBillboardOmmRequest()) {
       hashSourceData.numTriangles = 2;
 
       const IntersectionBillboard& billboard = instanceManager.getBillboards()[instance.getFirstBillboardIndex() + quadSliceIndex];
       hashSourceData.texCoordHash = billboard.texCoordHash;
-      hashSourceData.vertexOpacityHash = billboard.vertexOpacityHash;
+      if (bakeVertexOpacity) {
+        hashSourceData.vertexOpacityHash = billboard.vertexOpacityHash;
+      }
 
       // Index hash is not explicitly included for billboards as it's already part of texcoordHash,
       // which is generated using actual triangle order in a billboard quad
@@ -306,7 +333,9 @@ namespace dxvk {
       hashSourceData.numTriangles = instance.getBlas()->modifiedGeometryData.calculatePrimitiveCount();
       hashSourceData.texCoordHash = instance.getTexcoordHash();
       hashSourceData.indexHash = instance.getIndexHash();
-      // ToDo add vertexOpacityHash
+      if (bakeVertexOpacity) {
+        hashSourceData.vertexOpacityHash = instance.getBlas()->input.getGeometryData().hashes.vertexOpacity;
+      }
     }
 
     // Select OmmFormat for the OMM request
@@ -324,14 +353,8 @@ namespace dxvk {
         hashSourceData.ommFormat = VK_OPACITY_MICROMAP_FORMAT_2_STATE_EXT;
     }
 
-    if (OpacityMicromapOptions::Cache::hashInstanceIndexOnly()) {
-      ommSrcHash = instance.getId();
-    }
-    else { // Generate a hash from the gathered source data
-      ommSrcHash = XXH3_64bits(&hashSourceData, sizeof(hashSourceData));
-
-      HashCollisionDetection::registerHashedSourceData(ommSrcHash, static_cast<void*>(&hashSourceData), HashSourceDataCategory::OpacityMicromap);
-    }
+    ommSrcHash = XXH3_64bits(&hashSourceData, sizeof(hashSourceData));
+    HashCollisionDetection::registerHashedSourceData(ommSrcHash, static_cast<void*>(&hashSourceData), HashSourceDataCategory::OpacityMicromap);
 
     numTriangles = hashSourceData.numTriangles;
     ommFormat = hashSourceData.ommFormat;
@@ -602,7 +625,6 @@ namespace dxvk {
       RemixGui::DragInt("Budget: Max Allowed Size [MB]", &OpacityMicromapOptions::Cache::maxBudgetSizeMBObject(), 8.f, 0, 256 * 1024, "%d", sliderFlags);
       RemixGui::DragInt("Budget: Min Vidmem Free To Not Allocate [MB]", &OpacityMicromapOptions::Cache::minFreeVidmemMBToNotAllocateObject(), 16.f, 0, 256 * 1024, "%d", sliderFlags);
       ADVANCED(RemixGui::DragInt("Min Usage Frame Age Before Eviction", &OpacityMicromapOptions::Cache::minUsageFrameAgeBeforeEvictionObject(), 1.f, 0, 60 * 3600, "%d", sliderFlags));
-      ADVANCED(RemixGui::Checkbox("Hash Instance Index Only", &OpacityMicromapOptions::Cache::hashInstanceIndexOnlyObject()));
       ImGui::Unindent();
     }
 
@@ -741,18 +763,24 @@ namespace dxvk {
 
   void OpacityMicromapManager::onInstanceUpdated(const RtInstance& instance,
                                                  const DrawCallState& /*drawCall*/,
-                                                 const MaterialData* /*material*/,
+                                                 const MaterialData* material,
                                                  const bool hasTransformChanged,
                                                  const bool hasVerticesChanged,
                                                  const bool isFirstUpdateThisFrame) {
     ScopedCpuProfileZone();
 
+    OpacityMicromapInstanceData& ommInstanceData = getOmmInstanceData(instance);
+    if (material && (instance.surface.hasMaterialChanged ||
+        (hasVerticesChanged && usesSplitBillboardOpacityMicromap(instance))) &&
+        ommInstanceData.ommEligibilityGeneration == m_ommGeneration) {
+      destroyInstance(instance);
+      ommInstanceData = OpacityMicromapInstanceData{};
+    }
+
     // Skip calculating data needed for new OMMs if there's not enough memory to build any OMM request
     if (!m_hasEnoughMemoryToPotentiallyGenerateAnOmm) {
       return;
     }
-
-    OpacityMicromapInstanceData& ommInstanceData = getOmmInstanceData(instance);
 
     // OMMs for billboards are built on a first frame they are seen if OMM budget permits 
     // and since such instances often have 1 frame lifetime, the buffers need to be available in that first frame
@@ -826,7 +854,6 @@ namespace dxvk {
     const uint32_t numTriangles) {
 
     const RasterGeometry& geometryData = instance.getBlas()->input.getGeometryData();
-
     if (geometryData.topology != VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST) {
       ONCE(Logger::info("[RTX Opacity Micromap] Instance has non triangle list topology. This is only partially supported. Falling back to a conservative max value for estimated numTexelsPerMicroTriangle instead."));
       numTexelsPerMicroTriangle.result.resize(numTriangles, OpacityMicromapOptions::Building::ConservativeEstimation::maxTexelTapsPerMicroTriangle());
@@ -1018,6 +1045,7 @@ namespace dxvk {
     }
 
     if (instance.surface.voxelCoverageControl != 0 ||
+        instance.surface.textureScrollSpeed != Vector2(0.0f) ||
         instance.testCategoryFlags(InstanceCategories::IgnoreOpacityMicromap) ||
         instance.testCategoryFlags(InstanceCategories::Terrain) ||
         instance.testCategoryFlags(InstanceCategories::IgnoreAlphaChannel)) {
@@ -1040,6 +1068,14 @@ namespace dxvk {
     const uint32_t numTriangles = geometryData.calculatePrimitiveCount();
     const uint32_t numTrianglesModifiedGeometry = instance.getBlas()->modifiedGeometryData.calculatePrimitiveCount();
 
+    // Only owned meshes and split billboards provide a stable identity for referenced vertex alpha.
+    if (instance.isOpaque() && usesVertexOpacity(instance.surface) &&
+        (geometryData.quadAttributes || geometryData.color0Buffer.defined()) &&
+        geometryData.hashes.vertexOpacity == kEmptyHash &&
+        !usesSplitBillboardOpacityMicromap(instance)) {
+      return false;
+    }
+
     if (numTriangles != numTrianglesModifiedGeometry || numTriangles == 0 || numTriangles == UINT32_MAX) {
       ONCE(Logger::warn("[RTX Opacity Micromap] Found unsupported instance type. Input and mofified geometry have different or 0 primitive counts. Ignoring the instance."));
       return false;
@@ -1049,6 +1085,15 @@ namespace dxvk {
 
     auto& surface = instance.surface;
     auto& alphaState = instance.surface.alphaState;
+
+    // The conservative baker bounds alpha operations that are monotonic in the input alpha.
+    if (instance.isOpaque() && OpacityMicromapOptions::Building::enableVertexAndTextureOperations() &&
+        ((!alphaState.isBlendingDisabled && alphaState.blendType != BlendType::kAlpha) ||
+         (alphaState.alphaTestType != AlphaTestType::kAlways &&
+          alphaState.alphaTestType != AlphaTestType::kGreater &&
+          alphaState.alphaTestType != AlphaTestType::kGreaterOrEqual))) {
+      return false;
+    }
 
     // Find valid OMM candidates
     if ((!alphaState.isFullyOpaque && alphaState.isParticle) || alphaState.emissiveBlend) {
@@ -1113,6 +1158,14 @@ namespace dxvk {
     // TODO: determine many mips are needed for OMM
     constexpr auto REQUIRED_MIP_COUNT_FOR_OMM = 4;
     return managed->hasUploadedMips(REQUIRED_MIP_COUNT_FOR_OMM, false);
+  }
+
+  static bool hasUpdatableOpacity(const RtInstance& instance, const std::vector<TextureRef>& textures) {
+    const auto updatable = [&](uint32_t index) {
+      return index < textures.size() && textures[index].isUpdatable();
+    };
+    return updatable(instance.getAlbedoOpacityTextureIndex()) ||
+      (instance.getMaterialType() == MaterialDataType::RayPortal && updatable(instance.getSecondaryOpacityTextureIndex()));
   }
 
   bool OpacityMicromapManager::areInstanceTexturesResident(const RtInstance& instance, const std::vector<TextureRef>& textures) const {
@@ -1438,7 +1491,7 @@ namespace dxvk {
       // The generation check ensures re-evaluation when OMM options change (clear()/generation bump).
       if (ommInstanceData.ommEligibilityGeneration != m_ommGeneration) {
         ommInstanceData.ommEligibilityGeneration = m_ommGeneration;
-        ommInstanceData.usesOMM = calculateInstanceUsesOpacityMicromap(*inst);
+        ommInstanceData.usesOMM = calculateInstanceUsesOpacityMicromap(*inst) && !hasUpdatableOpacity(*inst, textures);
         if (!ommInstanceData.usesOMM || inst->isViewModelNonReference()) {
           m_ommCandidates.erase(inst);
           continue;
@@ -1886,6 +1939,13 @@ namespace dxvk {
 
     // Guard against null BLAS — instance may have been partially torn down.
     if (!instance.getBlas()) {
+      return OmmResult::Failure;
+    }
+
+    const auto& instanceManager = ctx->getCommonObjects()->getSceneManager().getInstanceManager();
+    const uint32_t quadSlice = usesSplitBillboardOpacityMicromap(instance)
+      ? sourceData.triangleOffset / 2 : OmmRequest::kInvalidIndex;
+    if (OmmRequest(instance, instanceManager, quadSlice).ommSrcHash != ommSrcHash) {
       return OmmResult::Failure;
     }
 
@@ -2408,6 +2468,11 @@ namespace dxvk {
                                           m_prevBuildingSubdivisionLevel);
       forceRebuildOMMs |= hasValueChanged(OpacityMicromapOptions::Building::enableVertexAndTextureOperations(), 
                                           m_prevBuildingEnableVertexAndTextureOperations);
+      forceRebuildOMMs |= hasValueChanged(RtxOptions::resolveTransparencyThreshold(), m_prevResolveTransparencyThreshold);
+      forceRebuildOMMs |= hasValueChanged(RtxOptions::resolveOpaquenessThreshold(), m_prevResolveOpaquenessThreshold);
+      forceRebuildOMMs |= hasValueChanged(OpacityMicromapOptions::Building::decalsMinResolveTransparencyThreshold(), m_prevDecalTransparencyThreshold);
+      forceRebuildOMMs |= hasValueChanged(OpacityMicromapOptions::Building::allow2StateOpacityMicromaps(), m_prevAllow2State);
+      forceRebuildOMMs |= hasValueChanged(OpacityMicromapOptions::Building::force2StateOpacityMicromaps(), m_prevForce2State);
 
       if (forceRebuildOMMs) {
         clear();

@@ -77,6 +77,9 @@ namespace dxvk {
 
   // Structure containing the various hashes used for geometry
   struct GeometryHashes {
+    // Stable only when the geometry producer can identify the vertex alpha data.
+    XXH64_hash_t vertexOpacity = kEmptyHash;
+
     GeometryHashes() {
       memset(&fields[0], kEmptyHash, sizeof(fields));
     }

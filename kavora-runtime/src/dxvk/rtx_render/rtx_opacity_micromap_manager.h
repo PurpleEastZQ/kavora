@@ -69,8 +69,6 @@ namespace dxvk {
       RTX_OPTION("rtx.opacityMicromap.cache", int, minUsageFrameAgeBeforeEviction, 60 * 15, 
                  "Min Opacity Micromap usage frame age before eviction.\n"
                  "Opacity Micromaps unused longer than this can be evicted when freeing up memory for new Opacity Micromaps.");
-      RTX_OPTION("rtx.opacityMicromap.cache", bool, hashInstanceIndexOnly, false,
-                 "Uses instance index as an Opacity Micromap hash.");
 
     };
 
@@ -228,7 +226,8 @@ namespace dxvk {
 
     VkOpacityMicromapFormatEXT ommFormat = VK_OPACITY_MICROMAP_FORMAT_4_STATE_EXT;         // 4B
     uint32_t numTriangles = 0;
-    uint32_t pad32[2] = {};
+    uint32_t samplerIndex = BINDING_INDEX_INVALID;
+    uint32_t secondarySamplerIndex = BINDING_INDEX_INVALID;
   };
 
   // Static validation to detect any changes that require OmmHashData alignment re-check
@@ -591,6 +590,11 @@ namespace dxvk {
     float m_prevConservativeEstimationMinValidOMMTrianglesInMeshPercentage = OpacityMicromapOptions::Building::ConservativeEstimation::minValidOMMTrianglesInMeshPercentage();
     int m_prevBuildingSubdivisionLevel = OpacityMicromapOptions::Building::subdivisionLevel();
     bool m_prevBuildingEnableVertexAndTextureOperations = OpacityMicromapOptions::Building::enableVertexAndTextureOperations();
+    float m_prevResolveTransparencyThreshold;
+    float m_prevResolveOpaquenessThreshold;
+    float m_prevDecalTransparencyThreshold = OpacityMicromapOptions::Building::decalsMinResolveTransparencyThreshold();
+    bool m_prevAllow2State = OpacityMicromapOptions::Building::allow2StateOpacityMicromaps();
+    bool m_prevForce2State = OpacityMicromapOptions::Building::force2StateOpacityMicromaps();
 
     uint32_t m_numTrianglesToCalculateForNumTexelsPerMicroTriangle = 
       OpacityMicromapOptions::Building::ConservativeEstimation::maxTrianglesToCalculateTexelDensityForPerFrame();

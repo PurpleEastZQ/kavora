@@ -24,7 +24,7 @@
     }
     if (texture->view.ptr()) {
       return dxvk::TextureRef(texture->view, texture->key,
-        texture->info.purpose == REMIXAPI_TEXTURE_PURPOSE_ROUGHNESS_METALLIC);
+        texture->info.purpose == REMIXAPI_TEXTURE_PURPOSE_ROUGHNESS_METALLIC, texture->updatable);
     }
     if (texture->asset.ptr()) {
       auto uploaded = ctx.getCommonObjects()->getTextureManager().preloadTextureAsset(texture->asset, dxvk::ColorSpace::AUTO, false);

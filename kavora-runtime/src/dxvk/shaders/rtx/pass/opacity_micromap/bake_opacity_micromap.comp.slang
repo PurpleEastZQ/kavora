@@ -126,31 +126,15 @@ void loadVertexData(uint triIdx, Surface surface, out float2 vertexTexcoords[3],
   }
 }
 
-void applyVertexAndTextureOperationsToOpacity(inout float opacity, vec3 albedo, float3 bary, Surface surface, float16_t vertexOpacities[3])
+float resolveBakedOpacity(float opacity, Surface surface, float vertexOpacity)
 {
-  if (cb.isOpaqueMaterial)
+  if (cb.isOpaqueMaterial && cb.applyVertexAndTextureOperations)
   {
-    float vertexInterpolatedOpacity = 1.0f;
-
-    if (surface.color0BufferIndex != BINDING_INDEX_INVALID)
-    {
-      vertexInterpolatedOpacity = interpolateHitAttribute(vertexOpacities, bary); 
-    }
-
-    // Fixed function texture stage state for alpha channel
-    float textureAlphaArg1, textureAlphaArg2;
-    float tFactorAlpha = float((surface.tFactor >> 24) & 0xff) / 255.0f;
-    chooseTextureArgument(textureAlphaArg1, surface.textureAlphaArg1Source, opacity, vertexInterpolatedOpacity, tFactorAlpha, opacity);
-    chooseTextureArgument(textureAlphaArg2, surface.textureAlphaArg2Source, opacity, vertexInterpolatedOpacity, tFactorAlpha, float(1.0));
-    chooseTextureOperationAlpha(opacity, surface.textureAlphaOperation, textureAlphaArg1, textureAlphaArg2);
-
-    // Unused
-    float emissiveBlendOverrideInfluence = float(0);
-
-
-    calcOpaqueSurfaceMaterialOpacity(
-      albedo, opacity, surface, opacity, emissiveBlendOverrideInfluence);
+    opacity = surfaceTextureAlpha(surface, opacity, vertexOpacity);
+    float emissiveBlendOverrideInfluence = 0.0f;
+    calcOpaqueSurfaceMaterialOpacity(vec3(0.0f), opacity, surface, opacity, emissiveBlendOverrideInfluence);
   }
+  return opacity;
 }
 
 vec4 sampleColorOpacityTexture(Sampler2D textureSampler, float2 texcoords)
@@ -172,17 +156,9 @@ vec4 sampleColorOpacityRaw(float2 texcoords)
   return colorOpacity;
 }
 
-float16_t sampleOpacity(float2 texcoords, Surface surface, float3 bary, float16_t vertexOpacities[3])
+float sampleOpacity(float2 texcoords, Surface surface, float3 bary, float16_t vertexOpacities[3])
 {
-  vec4 colorOpacity = sampleColorOpacityRaw(texcoords);
-  float opacity = colorOpacity.a;
-  
-  if (cb.applyVertexAndTextureOperations)
-  {
-    applyVertexAndTextureOperationsToOpacity(opacity, colorOpacity.rgb, bary, surface, vertexOpacities);
-  }
-
-  return float16_t(opacity);
+  return resolveBakedOpacity(sampleColorOpacityRaw(texcoords).a, surface, interpolateHitAttribute(vertexOpacities, bary));
 }
 
 // Samples opacity for a micro triangle with conservative estimation
@@ -190,10 +166,9 @@ float16_t sampleOpacity(float2 texcoords, Surface surface, float3 bary, float16_
 void sampleOpacityConservative(Surface surface,
                               float2 microTriangleVertexTexcoords[3], 
                               float3 microTriangleVertexBarys[3],
-                              float2 vertexTexcoords[3], 
                               float16_t vertexOpacities[3],
-                              out float16_t minOpacity, 
-                              out float16_t maxOpacity) 
+                              out float minOpacity,
+                              out float maxOpacity)
 {
   // Find texcoord bbox for the utriangle
   float2 texcoordsMin = calculateTriangleTexcoordBBoxMin(microTriangleVertexTexcoords);
@@ -232,25 +207,34 @@ void sampleOpacityConservative(Surface surface,
   }
 
   // Go through all texels within the texcoord bbox, sampling at their centers and calculating the min max opacity
-  minOpacity = 1;
-  maxOpacity = 0;
+  float minTextureOpacity = 1.0f;
+  float maxTextureOpacity = 0.0f;
   for (uint v = 0; v < texelSampleDims.y; v++)
   {
     for (uint u = 0; u < texelSampleDims.x; u++)
     {
       const float2 texcoords = texcoordsMin + uint2(u, v) * cb.rcpTextureResolution;
       
-      float3 bary;
-
-      // Note if the texcoords is out of the triangle bounds, it'll retun bary for the texcoords snapped
-      // to a triangle edge. This is better than not having barys and thus skipping vertex opacity blending 
-      texcoordToBary(texcoords, vertexTexcoords, bary);
-
-      const float16_t opacity = sampleOpacity(texcoords, surface, bary, vertexOpacities);  
-      minOpacity = min(opacity, minOpacity);
-      maxOpacity = max(opacity, maxOpacity);
+      const float opacity = sampleColorOpacityRaw(texcoords).a;
+      minTextureOpacity = min(opacity, minTextureOpacity);
+      maxTextureOpacity = max(opacity, maxTextureOpacity);
     }
   }
+
+  // Vertex alpha and filtered texture alpha have independent bounds.
+  float minVertexOpacity = 1.0f;
+  float maxVertexOpacity = 0.0f;
+  [unroll]
+  for (uint i = 0; i < 3; ++i)
+  {
+    const float opacity = interpolateHitAttribute(vertexOpacities, microTriangleVertexBarys[i]);
+    minVertexOpacity = min(opacity, minVertexOpacity);
+    maxVertexOpacity = max(opacity, maxVertexOpacity);
+  }
+  const float lower = resolveBakedOpacity(minTextureOpacity, surface, minVertexOpacity);
+  const float upper = resolveBakedOpacity(maxTextureOpacity, surface, maxVertexOpacity);
+  minOpacity = min(lower, upper);
+  maxOpacity = max(lower, upper);
 }
 
 enum OpacityState 
@@ -285,7 +269,7 @@ OpacityState getOpacityState(float opacity)
   }
 }
 
-OpacityState calculateOpacityMicromapValue(float16_t minOpacity, float16_t maxOpacity)
+OpacityState calculateOpacityMicromapValue(float minOpacity, float maxOpacity)
 {
   OpacityState minOpacityState = getOpacityState(minOpacity);
   OpacityState maxOpacityState = getOpacityState(maxOpacity);
@@ -306,20 +290,20 @@ OpacityState calculateOpacityMicromapValue(uint uIdx, float rcpNumSubdivisions, 
                           microTriangleCenterTexcoord, microTriangleVertexTexcoords, 
                           microTriangleCenterBary, microTriangleVertexBarys);
                           
-  float16_t maxOpacity;
-  float16_t minOpacity;
+  float maxOpacity;
+  float minOpacity;
 
   if (cb.useConservativeEstimation)
   {
     sampleOpacityConservative(surface, 
                               microTriangleVertexTexcoords, microTriangleVertexBarys,
-                              vertexTexcoords, vertexOpacities,
+                              vertexOpacities,
                               minOpacity, maxOpacity); 
   }
   else 
   {
     // Center tap with LOD given microtriangle diameter
-    float16_t opacity = sampleOpacity(microTriangleCenterTexcoord, surface, microTriangleCenterBary, vertexOpacities);
+    float opacity = sampleOpacity(microTriangleCenterTexcoord, surface, microTriangleCenterBary, vertexOpacities);
   
     maxOpacity = opacity;
     minOpacity = opacity;

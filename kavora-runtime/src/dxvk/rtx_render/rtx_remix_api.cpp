@@ -1226,6 +1226,8 @@ namespace {
 
     const auto indexType = indexStride == sizeof(uint16_t) ? VK_INDEX_TYPE_UINT16 : VK_INDEX_TYPE_UINT32;
     auto geometry = makeSurfaceGeometry(src, vertexSlice, indexSlice, blendWeightsSlice, blendIndicesSlice, vertexStride, indexType);
+    // The owned vertex upload and its UVs and alpha share one immutable identity.
+    geometry.hashes.vertexOpacity = geometry.hashes[dxvk::HashComponents::VertexTexcoord];
     geometry.sharedQuadIndexPattern = quadPattern;
     return geometry;
   }

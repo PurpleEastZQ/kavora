@@ -69,6 +69,7 @@
     geometry.texcoordBoundsBuffer = {};
     geometry.color0Buffer = {};
     geometry.quadAttributes = true;
+    geometry.hashes.vertexOpacity = geometry.hashes[dxvk::HashComponents::VertexTexcoord];
     geometry.quadMaterialOffset = uint32_t(vertexBytes + indexBytes);
     geometry.boundingBox = bounds;
     geometry.quadMaxUvTileSize = dxvk::RtxGeometryUtils::computeMaxUVTileSize(geometry, dxvk::Matrix4());
