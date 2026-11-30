@@ -46,6 +46,22 @@ void resolveRRSpecularMotion(uvec2 pixel, bool primarySurface, vec2 motion)
   }
 }
 
+void writeRRSurfaceGuide<let Primary : bool>(uvec2 pixel, vec4 guide, vec3 throughput)
+{
+#ifdef GBUFFER_PSR
+  const float weight = saturate(calcBt709Luminance(throughput));
+  if (!Primary)
+  {
+    guide.xyz *= weight;
+  }
+  else if (push.psrTransmission)
+  {
+    guide = rrCombineSurfaceGuides(PrimaryWorldShadingNormalDLSSRR[pixel], guide, weight);
+  }
+#endif
+  PrimaryWorldShadingNormalDLSSRR[pixel] = guide;
+}
+
 void geometryResolverOutputRawAovs(uvec2 pixelCoordinate, vec4 worldPosition, vec4 texcoords, vec4 normal) {
   if (cb.rawAovMask & kRawAovWorldPosition) {
     PrimaryWorldPositionRaw[pixelCoordinate] = worldPosition;
@@ -107,7 +123,7 @@ void geometryResolverOutputMiss<
     {
       PrimaryPerceptualRoughness[pixelCoordinate] = 0.f;
       PrimaryDepthDLSSRR[pixelCoordinate] = depth;
-      PrimaryWorldShadingNormalDLSSRR[pixelCoordinate] = vec4(0.0f);
+      writeRRSurfaceGuide<true>(pixelCoordinate, vec4(0.0f), vec3(0.0f));
     }
 
     if (storesGBuffer)
@@ -254,11 +270,6 @@ void geometryResolverOutputSurface<
     if (GBUFFER_FEATURE_DLSSRR && cb.enableDLSSRR)
     {
       PrimaryDepthDLSSRR[pixelCoordinate] = projection.depth;
-      const GBufferMemoryPolymorphicSurfaceMaterialInteraction rrMaterial =
-        gBufferMemoryPolymorphicSurfaceMaterialInteractionCreate(polymorphicSurfaceMaterialInteraction);
-      const vec3 rrNormal = rrVirtualNormal(vec3(rrMaterial.worldShadingNormal), accumulatedRotation,
-        directionAltered && cb.enableCalculateVirtualShadingNormals);
-      PrimaryWorldShadingNormalDLSSRR[pixelCoordinate] = vec4(rrNormal, 0.0f);
     }
 
     if (storesGBuffer)
@@ -293,6 +304,15 @@ void geometryResolverOutputSurface<
   {
     imageStore(SecondaryLinearViewZ, compactedCoordinate, projection.linearViewZ);
     imageStore(SecondaryHitDistance, compactedCoordinate, virtualHitDistance);
+  }
+
+  if (GBUFFER_FEATURE_DLSSRR && cb.enableDLSSRR)
+  {
+    const GBufferMemoryPolymorphicSurfaceMaterialInteraction rrMaterial =
+      gBufferMemoryPolymorphicSurfaceMaterialInteractionCreate(polymorphicSurfaceMaterialInteraction);
+    const vec3 rrNormal = rrVirtualNormal(vec3(rrMaterial.worldShadingNormal), accumulatedRotation,
+      directionAltered && cb.enableCalculateVirtualShadingNormals);
+    writeRRSurfaceGuide<PRIMARY_SURFACE>(pixelCoordinate, vec4(rrNormal, rrMaterial.perceptualRoughness), attenuation);
   }
 
   // Output Motion Vector (Primary/secondary surface coherent)

@@ -59,7 +59,7 @@ void geometryResolverWritePrimaryMaterialInteraction(
 
   if (GBUFFER_FEATURE_DLSSRR && cb.enableDLSSRR)
   {
-    PrimaryWorldShadingNormalDLSSRR[pixelCoordinate] = vec4(virtualShadingNormal, 0.0f);
+    PrimaryWorldShadingNormalDLSSRR[pixelCoordinate] = vec4(virtualShadingNormal, materialMemory.perceptualRoughness);
   }
 }
 

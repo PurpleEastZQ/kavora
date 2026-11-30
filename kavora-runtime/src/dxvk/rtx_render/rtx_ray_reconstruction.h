@@ -46,7 +46,6 @@ namespace dxvk {
       &RaytracingFrame::m_primaryAlbedoDLSSRR,
       &RaytracingFrame::m_primarySpecularAlbedo,
       &RaytracingFrame::m_primarySpecularAlbedoDLSSRR,
-      &RaytracingFrame::m_primaryPerceptualRoughness,
       &RaytracingFrame::m_rayReconstructionSpecularMotion,
       &RaytracingFrame::m_primaryDisocclusionMaskForRR>;
 

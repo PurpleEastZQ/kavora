@@ -228,7 +228,7 @@ void guidesBlendDecal(
 
   PrimarySpecularAlbedoDLSSRR[pixelCoordinate] = vec4(specularAlbedo * tint, specularAlbedoGuide.a);
   PrimaryWorldShadingNormalDLSSRR[pixelCoordinate] = vec4(rrVirtualNormal(shadingNormal, accumulatedRotation,
-    directionAltered && cb.enableCalculateVirtualShadingNormals), 0.0f);
+    directionAltered && cb.enableCalculateVirtualShadingNormals), perceptualRoughness);
   PrimaryPerceptualRoughness[pixelCoordinate] = perceptualRoughness;
   PrimaryWorldShadingNormalDense[pixelCoordinate] = float2x32ToSnorm2x16(sphereDirectionToSignedOctahedral(shadingNormal));
 }

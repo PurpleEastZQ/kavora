@@ -268,7 +268,6 @@ namespace dxvk {
       buffers.pDiffuseAlbedo = &diffuseAlbedoGuide;
       buffers.pSpecularAlbedo = &specularAlbedoGuide;
       buffers.pNormals = &primaryWorldShadingNormalDLSSRR.resource(Resources::AccessType::Read);
-      buffers.pRoughness = &resources.get<&RaytracingFrame::m_primaryPerceptualRoughness>();
       buffers.pSpecularMotion = &resources.get<&RaytracingFrame::m_rayReconstructionSpecularMotion>();
       buffers.pDisocclusionMask = enableDisocclusionMaskBlur()
         ? &primaryDisocclusionMaskForRR.resource(Resources::AccessType::Read)
@@ -282,7 +281,6 @@ namespace dxvk {
         buffers.pDiffuseAlbedo,
         buffers.pNormals,
         buffers.pSpecularAlbedo,
-        buffers.pRoughness,
         buffers.pSpecularMotion,
         buffers.pDisocclusionMask
       };

@@ -51,6 +51,9 @@ void storeGBufferOpticalSeeds(uvec2 pixel, uint packedFlags, bool viewModel, boo
   }
 
   if (hasTransmission) {
+    if (GBUFFER_FEATURE_DLSSRR && cb.enableDLSSRR) {
+      PrimaryWorldShadingNormalDLSSRR[pixel] = vec4(0.0f);
+    }
     const Ray refracted = createGBufferTransmissionRay(hit, surface, incident, material,
       transmission.inputDirection, interfaceNormal, penetrateSurface, rayMask);
     storeTransmissionPSRData(packPSRData(refracted, transmissionMedium,

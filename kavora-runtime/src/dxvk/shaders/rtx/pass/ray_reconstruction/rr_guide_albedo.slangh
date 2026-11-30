@@ -12,7 +12,7 @@ vec3 rrPathTint(vec3 throughput)
 // Every lobe behind a specular PSR reflection belongs to the camera's specular signal.
 vec3 rrReflectedAlbedo(vec3 diffuseAlbedo, vec3 specularAlbedo, vec3 throughput)
 {
-  return (diffuseAlbedo + specularAlbedo) * rrPathTint(throughput);
+  return (diffuseAlbedo + specularAlbedo) * saturate(throughput);
 }
 
 vec3 rrVirtualNormal(vec3 worldNormal, vec4 accumulatedRotation, bool transformNormal)
@@ -25,4 +25,26 @@ vec3 rrVirtualNormal(vec3 worldNormal, vec4 accumulatedRotation, bool transformN
     normal = vec3(0.0f, 0.0f, 1.0f);
   }
   return normal;
+}
+
+// Both PSR lobes express their shading normals in the camera's virtual world.
+// A reflection awaiting its transmission partner encodes its weight in the normal length.
+vec4 rrCombineSurfaceGuides(vec4 reflection, vec4 transmission, float transmissionWeight)
+{
+  const float reflectionWeight = length(reflection.xyz);
+  if (reflectionWeight == 0.0f)
+  {
+    return transmission;
+  }
+  if (transmissionWeight == 0.0f)
+  {
+    return vec4(reflection.xyz / reflectionWeight, reflection.w);
+  }
+
+  const vec3 sum = reflection.xyz + transmission.xyz * transmissionWeight;
+  const float weight = reflectionWeight + transmissionWeight;
+  const vec3 dominantNormal = reflectionWeight > transmissionWeight
+    ? reflection.xyz / reflectionWeight : transmission.xyz;
+  const vec3 normal = dot(sum, sum) > 1e-8f * weight * weight ? normalize(sum) : dominantNormal;
+  return vec4(normal, lerp(transmission.w, reflection.w, reflectionWeight / weight));
 }

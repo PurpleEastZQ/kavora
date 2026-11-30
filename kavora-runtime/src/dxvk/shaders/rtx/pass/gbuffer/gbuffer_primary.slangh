@@ -480,6 +480,10 @@ void geometryResolverVertex(
     // The remote camera origin is reconstructible. Reuse those words for screen UV metadata.
     {
       geometryResolverState.performPSTR = true;
+      if (GBUFFER_FEATURE_DLSSRR && cb.enableDLSSRR)
+      {
+        PrimaryWorldShadingNormalDLSSRR[geometryResolverState.pixelCoordinate] = vec4(0.0f);
+      }
       Ray newRay = rayCreateRenderTarget(cb.renderTargetCamera, surfaceInteraction.textureCoordinates, ray);
 
       GbufferPSRData psrData = packPSRData(newRay, SURFACE_INDEX_INVALID,

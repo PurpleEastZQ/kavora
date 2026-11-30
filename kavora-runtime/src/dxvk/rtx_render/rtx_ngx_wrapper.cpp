@@ -783,6 +783,7 @@ namespace dxvk
 
     NVSDK_NGX_DLSSD_Create_Params dlssdCreateParams = {};
     dlssdCreateParams.InDenoiseMode = NVSDK_NGX_DLSS_Denoise_Mode_DLUnified;
+    dlssdCreateParams.InRoughnessMode = NVSDK_NGX_DLSS_Roughness_Mode_Packed;
     dlssdCreateParams.InWidth = maxRenderSize[0];
     dlssdCreateParams.InHeight = maxRenderSize[1];
     dlssdCreateParams.InTargetWidth = displayOutSize[0];
@@ -873,14 +874,12 @@ namespace dxvk
     NVSDK_NGX_Resource_VK diffuseAlbedoResource = TextureToResourceVK(buffers.pDiffuseAlbedo, false);
     NVSDK_NGX_Resource_VK specularAlbedoResource = TextureToResourceVK(buffers.pSpecularAlbedo, false);
     NVSDK_NGX_Resource_VK normalsResource = TextureToResourceVK(buffers.pNormals, false);
-    NVSDK_NGX_Resource_VK roughnessResource = TextureToResourceVK(buffers.pRoughness, false);
     NVSDK_NGX_Resource_VK disocclusionMask = TextureToResourceVK(buffers.pDisocclusionMask, false);
 
     NVSDK_NGX_VK_DLSSD_Eval_Params evalParams_DLDN = {};
     evalParams_DLDN.pInDiffuseAlbedo = &diffuseAlbedoResource;
     evalParams_DLDN.pInSpecularAlbedo = &specularAlbedoResource;
     evalParams_DLDN.pInNormals = &normalsResource;
-    evalParams_DLDN.pInRoughness = &roughnessResource;
 
     evalParams_DLDN.pInColor = &unresolvedColorResource;
     evalParams_DLDN.pInOutput = &resolvedColorResource;
